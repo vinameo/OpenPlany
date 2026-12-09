@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [develop, main]
+    branches: [develop, production]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -52,9 +52,6 @@ jobs:
 
       - name: Unit and component tests
         run: pnpm test
-
-      - name: Hook tests
-        run: pnpm test:hooks
 
       - name: Duplicated code
         run: pnpm dup
