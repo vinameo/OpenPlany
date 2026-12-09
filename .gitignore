@@ -22,3 +22,4 @@ apps/api/dist
 
 # Self-review reports checked by .claude/hooks/requireBranchReview.mjs (must stay untracked)
 .claude/reviews/
+__pycache__/
