@@ -8,8 +8,6 @@ data
 .env
 .env.*
 !.env.example
-.mcp.json
-.claude/.mcp.json
 
 apps/*/node_modules
 packages/*/node_modules
@@ -19,7 +17,4 @@ apps/web/dist
 apps/api/dist
 # TypeScript incremental build cache
 *.tsbuildinfo
-
-# Self-review reports checked by .claude/hooks/requireBranchReview.mjs (must stay untracked)
-.claude/reviews/
 __pycache__/

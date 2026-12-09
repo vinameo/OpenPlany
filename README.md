@@ -165,7 +165,7 @@ Contributions of every size are welcome: bug reports, ideas, docs, and code.
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(web): add issue board view`.
 5. Open a pull request that describes what changed and why.
 
-The coding conventions and architecture guidelines live in [CLAUDE.md](CLAUDE.md).
+The domain glossary and localization guidelines live in [CONTEXT.md](CONTEXT.md).
 
 ## 📄 License
 
