@@ -13,7 +13,6 @@
 
 .git
 .github
-.claude
 .vscode
 .idea
 **/.DS_Store

@@ -1,4 +1,0 @@
-# ai-memory routing for this repository: every agent uses this workspace and project.
-# Keep it equal to [memory] in openspec/workflow.toml.
-workspace = "default"
-project = "OpenPlany"
