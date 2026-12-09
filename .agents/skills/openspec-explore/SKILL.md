@@ -159,15 +159,15 @@ A user's request to capture a new change confirms creation and the artifacts the
 Use `openspec instructions create --json` (with `--store <id>` for a selected store) as the **Project check** for creation. Follow the root and error rules above. If an older CLI returns JSON without a `root` field, use `openspec list --json` for the check and continue without lifecycle actions.
 
 If `lifecycleError` is present, report its `issues` and `fix` and stop before creating any files. If `lifecycle.before` is present, handle those actions once following `lifecycle.handling`.
-
 <!-- openspec-workflow-kit -->
 **Workflow kit: branch first, push after capture.** Before running `openspec new change "<name>"`, create the change branch from the
 base branch (`python3 openspec/scripts/gate.py info`): `git fetch origin`, take the highest `NNNN` among local and
 remote `change/NNNN-*` branches (`git branch -a --list '*change/*'`), add 1 (`0001` first), and
 `git switch -c change/NNNN-<name> origin/<base>`. After writing any confirmed artifacts, commit them on
-`change/NNNN-<name>`, push (`git push -u origin change/NNNN-<name>`), and check
-`python3 openspec/scripts/gate.py sync "<name>"` (and split into tickets via **openspec-to-tickets** once `tasks.md`
-exists).
+`change/NNNN-<name>`, push (`git push -u origin change/NNNN-<name>`), and run
+`python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`, detaches HEAD so the branch is free; switch back and pull
+before further edits; split into tickets via **openspec-to-tickets** once `tasks.md` exists).
+<!-- /openspec-workflow-kit -->
 
 1. Run `openspec new change "<name>"` (with `--store <id>` when applicable) before creating any artifacts. Never create a new change directory under `openspec/changes/` by hand; the CLI scaffold creates required metadata such as `.openspec.yaml`. Keep the selected `--store <id>` on every applicable follow-up `status` and `instructions` command.
 
@@ -185,9 +185,11 @@ Capture the artifact(s) the user requested without asking them to invoke another
 **Workflow kit: switch and pull before reading, commit and push after capturing.** Make sure `git status --short` is empty,
 switch to `change/NNNN-<name>`, and run `git fetch origin && git pull --ff-only origin change/NNNN-<name>` before
 reading or capturing artifacts (skip the pull only if the branch is not on `origin` yet; cannot fast-forward → stop
-and tell the owner). Whenever the user confirms capturing an update into an artifact, commit on `change/NNNN-<name>`,
-push (`git push -u origin change/NNNN-<name>`), and verify `python3 openspec/scripts/gate.py sync "<name>"` right
-after writing (keeping `tickets/` in step via **openspec-to-tickets**).
+and tell the owner). Whenever the user confirms capturing an update into an artifact, re-enter `change/NNNN-<name>` if detached
+(`git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`), commit on `change/NNNN-<name>`,
+push (`git push -u origin change/NNNN-<name>`), and run `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`,
+releasing the branch to detached HEAD) right after writing (keeping `tickets/` in step via **openspec-to-tickets**).
+<!-- /openspec-workflow-kit -->
 
 If the user mentions a change or you detect one is relevant:
 

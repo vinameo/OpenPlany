@@ -3,8 +3,10 @@
 
 It turns an agent's claims into evidence a machine can check:
 
-  info           print the project settings (workflow.toml) and which role this checkout is
-  sync           check the change branch is clean, pulled and pushed (0/0 with <remote>/change/NNNN-<name>)
+  info           print the project settings (workflow.toml), standards status, and which role this checkout is
+  standards      verify openspec/standards.md (S1–S10) and confirmed openspec/project-standards.md (PS1…)
+  sync           check the change branch is clean, pulled and pushed (0/0 with <remote>/change/NNNN-<name>),
+                 then release it with `git switch --detach` so other worktrees/agents can switch and pull
   checks         run the checks of every touched component, write a signed log to evidence/
   mutate         break one spot in the code on purpose, run a test, restore, record the result
   tickets        check tickets/ (format, dependency order, scenario coverage, tasks.md groups), step 2
@@ -49,11 +51,18 @@ CHECKLIST = ["Spec", "Correctness", "Regressions", "Scope", "Safety", "Conventio
 CHECKLIST_MIN_CHARS = 40
 LIGHT_CHECKLIST_MIN_CHARS = 20
 ANALYSIS_SECTIONS = ("Tech stack", "System design", "System thinking", "Security")
+BASELINE_STANDARD_COUNT = 10
+PROJECT_STANDARDS_SECTIONS = (
+    "Project profile",
+    "Stack & architecture standards",
+    "Domain & product standards",
+    "Custom automated checks",
+)
 DATE_RE = r"(\d{4}-\d{2}-\d{2})"
 ROLES = ("coder", "reviewer")
-# Workflow files outside the change folder that a review round may edit (new lessons).
-# They are not code: they never make evidence stale and need no "Files read" line.
-WORKFLOW_FILES = ("openspec/lessons.md",)
+# Workflow files outside the change folder that a review round (lessons.md) or pre-approval setup
+# (project-standards.md) may edit without counting as product code.
+WORKFLOW_FILES = ("openspec/lessons.md", "openspec/project-standards.md")
 WONT_FIX = re.compile(r"\b(won['’]t|will not) fix\b", re.I)
 NOT_DONE = re.compile(r"\bnot done because\b", re.I)
 
@@ -138,10 +147,66 @@ def is_change_branch(name: str) -> bool:
     return re.fullmatch(rf"change/\d{{4}}-{re.escape(name)}", current_branch()) is not None
 
 
+def local_change_branches(name: str) -> list[str]:
+    pat = re.compile(rf"change/\d{{4}}-{re.escape(name)}")
+    return [b for b in git("for-each-ref", "--format=%(refname:short)", "refs/heads/change/").split()
+            if pat.fullmatch(b)]
+
+
+def active_change_branch(name: str) -> str | None:
+    """Return change/NNNN-<name> when checked out, or when HEAD is detached at its tip."""
+    if is_change_branch(name):
+        return current_branch()
+    if not current_branch():
+        matches = local_change_branches(name)
+        if len(matches) == 1 and resolve("HEAD") == resolve(matches[0]):
+            return matches[0]
+    return None
+
+
+def find_change_branch(name: str) -> str:
+    """Like require_change_branch_name, but also accepts detached HEAD sitting at change/NNNN-<name>."""
+    if is_change_branch(name):
+        return current_branch()
+    br = current_branch()
+    if br:
+        die(f"must be on branch change/NNNN-{name} (or detached at its tip), currently on '{br}'")
+    matches = local_change_branches(name)
+    if len(matches) != 1:
+        die(f"no unique local branch change/NNNN-{name} found (run `git fetch {CFG.remote}` and `git switch change/NNNN-{name}`)")
+    target = matches[0]
+    head, tip = resolve("HEAD") or "", resolve(target) or ""
+    if head != tip:
+        die(f"detached HEAD ({head[:8]}) is not at {target} ({tip[:8]}); "
+            f"run `git fetch {CFG.remote} && git switch {target} && git pull --ff-only {CFG.remote} {target}` first")
+    return target
+
+
+def worktree_holders(branch: str) -> list[str]:
+    """Paths of worktrees sharing this .git repository that currently have `branch` checked out."""
+    holders: list[str] = []
+    cur_wt = ""
+    target = f"refs/heads/{branch}"
+    for line in git("worktree", "list", "--porcelain", check=False).splitlines() + [""]:
+        if not line:
+            cur_wt = ""
+            continue
+        k, _, v = line.partition(" ")
+        if k == "worktree":
+            cur_wt = v
+        elif k == "branch" and v == target and cur_wt:
+            holders.append(cur_wt)
+    return holders
+
+
 def require_change_branch_name(name: str) -> None:
     br = current_branch()
     if not is_change_branch(name):
-        die(f"must be on branch change/NNNN-{name}, currently on '{br or 'detached HEAD'}'")
+        matches = local_change_branches(name)
+        target = matches[0] if len(matches) == 1 else f"change/NNNN-{name}"
+        hint = (f" — re-enter it first: git fetch {CFG.remote} && git switch {target} "
+                f"&& git pull --ff-only {CFG.remote} {target}") if not br else ""
+        die(f"must be on branch {target}, currently on '{br or 'detached HEAD'}'{hint}")
 
 
 def require_change_branch(ch: Change) -> None:
@@ -184,10 +249,11 @@ def fetch_remote() -> None:
         pass
 
 
-def remote_sync_errors(*, require_remote: bool, require_pushed: bool, require_clean: bool = False) -> list[str]:
-    """Check the current branch against <remote>/<branch> (pull at start, push at end)."""
+def remote_sync_errors(*, require_remote: bool, require_pushed: bool, require_clean: bool = False,
+                       branch: str | None = None) -> list[str]:
+    """Check <branch> (default: current branch) against <remote>/<branch> (pull at start, push at end)."""
     errs: list[str] = []
-    br = current_branch()
+    br = branch or current_branch()
     if not br:
         return errs
     if require_clean and git("status", "--porcelain").strip():
@@ -198,14 +264,15 @@ def remote_sync_errors(*, require_remote: bool, require_pushed: bool, require_cl
         if require_remote:
             errs.append(f"the branch is not pushed: git push -u {CFG.remote} {br}")
         return errs
-    ahead = int(git("rev-list", "--count", f"{upstream}..HEAD").strip() or "0")
-    behind = int(git("rev-list", "--count", f"HEAD..{upstream}").strip() or "0")
+    local_ref = br if resolve(br) else "HEAD"
+    ahead = int(git("rev-list", "--count", f"{upstream}..{local_ref}").strip() or "0")
+    behind = int(git("rev-list", "--count", f"{local_ref}..{upstream}").strip() or "0")
     if behind and ahead:
         errs.append(f"{br} diverged from {upstream} ({ahead} local, {behind} remote): "
                     f"stop and tell {CFG.owner}; never force-push, rebase or reset")
     elif behind:
         errs.append(f"{br} is behind {upstream} by {behind} commit(s): "
-                    f"run `git fetch {CFG.remote} && git pull --ff-only {CFG.remote} {br}` first")
+                    f"run `git fetch {CFG.remote} && git switch {br} && git pull --ff-only {CFG.remote} {br}` first")
     elif ahead and require_pushed:
         errs.append(f"the branch is not pushed ({ahead} local commit(s) ahead of {upstream}): "
                     f"git push {CFG.remote} {br}")
@@ -531,6 +598,109 @@ def check_analysis(rep: Report, ch: Change) -> None:
         then = subprocess.run(["git", "show", f"{sha}:{ch.rel}/analysis.md"], cwd=ROOT, capture_output=True, text=True)
         if not analysis_confirmed_on(then.stdout):
             rep.err(f"the commit that set **Approved:** ({sha[:8]}) has no confirmed analysis.md")
+
+
+# --------------------------------------------------------------- standards
+
+PS_RULE_RE = re.compile(r"^\s*-\s*\*\*PS(\d+)\.\*\*\s+(\S.+)$", re.MULTILINE)
+DRAFT_STATUS_RE = re.compile(r"^\*\*Status:\*\*\s*DRAFT\b", re.MULTILINE | re.IGNORECASE)
+TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{\{[A-Z_]+\}\}|\(Draft placeholder|\(fill with `openspec-setup-standards`")
+
+
+def strip_html_comments(text: str) -> str:
+    return re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+
+
+def baseline_standards_errors(text: str) -> list[str]:
+    if not text.strip():
+        return ["openspec/standards.md is missing or empty (re-run the kit installer)"]
+    clean = strip_html_comments(text)
+    missing = [f"S{i}" for i in range(1, BASELINE_STANDARD_COUNT + 1)
+               if not re.search(rf"^##\s+S{i}\.\s+\S", clean, flags=re.MULTILINE)]
+    return [f"openspec/standards.md is missing baseline section(s): {', '.join(missing)}"] if missing else []
+
+
+def parse_project_standards(text: str) -> tuple[list[tuple[str, str]], list[str], str | None]:
+    """Return ([(PS1, rule_text), ...], errors, confirmed_date)."""
+    if not text.strip():
+        return [], ["file is missing or empty"], None
+    clean = strip_html_comments(text)
+    errs: list[str] = []
+    confirmed = analysis_confirmed_on(clean)
+    if DRAFT_STATUS_RE.search(clean):
+        errs.append("still marked '**Status:** DRAFT' (run openspec-setup-standards with the owner)")
+    if TEMPLATE_PLACEHOLDER_RE.search(clean):
+        errs.append("still contains template placeholders (fill every section with openspec-setup-standards)")
+    for title in PROJECT_STANDARDS_SECTIONS:
+        if not re.search(rf"^##\s+{re.escape(title)}\b", clean, flags=re.MULTILINE | re.IGNORECASE):
+            errs.append(f"missing section '## {title}'")
+    matches = [(int(m.group(1)), m.group(2).strip()) for m in PS_RULE_RE.finditer(clean)]
+    rules = [(f"PS{n}", body) for n, body in matches]
+    if not matches:
+        errs.append("needs at least one numbered project standard (`- **PS1.** <rule>`)")
+    else:
+        nums = [n for n, _ in matches]
+        expected = list(range(1, len(nums) + 1))
+        if nums != expected:
+            errs.append(f"PS rules must be numbered sequentially from PS1 without gaps or duplicates (found {', '.join(f'PS{n}' for n in nums)})")
+    if not confirmed:
+        errs.append(f"has no '**Confirmed:** YYYY-MM-DD' line from {CFG.owner} (openspec-setup-standards)")
+    return rules, errs, confirmed
+
+
+def read_repo_file(rel: str) -> str:
+    p = ROOT / rel
+    return p.read_text(encoding="utf-8") if p.is_file() else ""
+
+
+def check_project_standards(rep: Report, ch: Change | None = None, *, require: bool = False) -> list[tuple[str, str]]:
+    """Verify openspec/standards.md (always) and openspec/project-standards.md (required once approved or in `gate standards`)."""
+    for e in baseline_standards_errors(read_repo_file("openspec/standards.md")):
+        rep.err(e)
+    raw = read_repo_file("openspec/project-standards.md")
+    approved = approval_date(ch) if ch else None
+    must = require or bool(approved)
+    rules, errs, confirmed = parse_project_standards(raw)
+    if not must:
+        if not raw.strip():
+            print(f"project standards: no openspec/project-standards.md yet (run openspec-setup-standards before {CFG.owner} approves)")
+            return []
+        if not confirmed:
+            print(f"project standards: openspec/project-standards.md has no **Confirmed:** line yet, so **Approved:** may not be set (openspec-setup-standards)")
+            return rules
+        for e in errs:
+            rep.err(f"openspec/project-standards.md: {e}")
+        return rules
+    if not raw.strip():
+        rep.err(f"openspec/project-standards.md is missing (run openspec-setup-standards with {CFG.owner} before approving)")
+        return []
+    for e in errs:
+        rep.err(f"openspec/project-standards.md: {e}")
+    if ch and approved:
+        sha = approval_commit(ch)
+        then = (subprocess.run(["git", "show", f"{sha}:openspec/project-standards.md"], cwd=ROOT,
+                               capture_output=True, text=True) if sha else None)
+        if then is not None and then.returncode == 0:
+            # project-standards.md already existed when **Approved:** was set: it must have been confirmed then
+            if confirmed and confirmed > approved:
+                rep.err(f"approved ({approved}) before openspec/project-standards.md was confirmed ({confirmed})")
+            _, then_errs, then_conf = parse_project_standards(then.stdout)
+            if not then_conf or then_errs:
+                rep.err(f"the commit that set **Approved:** ({sha[:8]}) has no valid confirmed openspec/project-standards.md")
+    return rules
+
+
+def check_standards_handoff(rep: Report, ch: Change) -> None:
+    """verify-coder: baseline and project standards must remain valid and unchanged after approval."""
+    check_project_standards(rep, ch, require=True)
+    sha = approval_commit(ch)
+    if not sha:
+        return
+    for rel in ("openspec/standards.md", "openspec/project-standards.md"):
+        cur = read_repo_file(rel)
+        before = subprocess.run(["git", "show", f"{sha}:{rel}"], cwd=ROOT, capture_output=True, text=True)
+        if cur and before.returncode == 0 and before.stdout.strip() != cur.strip():
+            rep.err(f"{rel} changed after approval ({sha[:8]}); the coder must never edit engineering standards")
 
 
 # ------------------------------------------------------------ test cases
@@ -922,9 +1092,27 @@ def cmd_info(args: argparse.Namespace) -> int:
     if not here:
         print(f"this checkout ({ROOT.name}) matches no agent folder in workflow.toml")
     print(f"review       light up to risk {CFG.light_max_risk}, strict from {CFG.strict_min_risk}")
+    b_errs = baseline_standards_errors(read_repo_file("openspec/standards.md"))
+    b_note = f"S1–S{BASELINE_STANDARD_COUNT} (openspec/standards.md)" if not b_errs else b_errs[0]
+    ps_rules, ps_errs, ps_conf = parse_project_standards(read_repo_file("openspec/project-standards.md"))
+    if not ps_errs and ps_conf:
+        ps_note = f"PS1–{ps_rules[-1][0]} confirmed {ps_conf} (openspec/project-standards.md)"
+    else:
+        ps_note = "openspec/project-standards.md NOT CONFIRMED (run openspec-setup-standards)"
+    print(f"standards    {b_note}; {ps_note}")
     for c in CFG.components:
         print(f"component    {c.name:<12} {', '.join(c.paths):<20} {c.check or '(no check: by hand)'}")
     return 0
+
+
+def cmd_standards(args: argparse.Namespace) -> int:
+    rep = Report("standards")
+    rules = check_project_standards(rep, require=True)
+    if not rep.errors:
+        _, _, conf = parse_project_standards(read_repo_file("openspec/project-standards.md"))
+        print(f"baseline     S1–S{BASELINE_STANDARD_COUNT} (openspec/standards.md)")
+        print(f"project      PS1–{rules[-1][0]} ({len(rules)} rules), confirmed {conf} (openspec/project-standards.md)")
+    return rep.finish()
 
 
 def cmd_checks(args: argparse.Namespace) -> int:
@@ -1359,6 +1547,7 @@ def verify_coder(ch: Change, round_no: int) -> Report:
     for cap, name in scenarios(ch):
         if not contains_norm(table, name):
             rep.err(f"section 'Spec coverage' is missing scenario '{name}' ({cap})")
+    check_standards_handoff(rep, ch)
     check_tickets_handoff(rep, ch, text, round_no)
     check_test_cases_handoff(rep, ch, text)
     for tid in unchecked_tasks(ch):
@@ -1436,6 +1625,7 @@ def verify_review(ch: Change, round_no: int) -> Report:
         rep.err("**Status:** must be APPROVED or CHANGES_REQUESTED")
     lvl = risk(ch)
     need, need_m, need_chars = review_needs(lvl)
+    check_project_standards(rep, ch, require=True)
 
     coder_rep = verify_coder(ch, round_no)
     if coder_rep.errors and status == "APPROVED":
@@ -1616,7 +1806,7 @@ def verify_archive(ch: Change) -> Report:
     return rep
 
 
-def verify_spec(ch: Change) -> Report:
+def verify_spec(ch: Change, branch: str | None = None) -> Report:
     """Step 3: an approved change whose branch holds only its spec may be merged into the merge branch
     early, so that branch lists every approved change. Code arrives later, in step 9."""
     rep = Report(f"verify-spec {ch.name}")
@@ -1625,15 +1815,17 @@ def verify_spec(ch: Change) -> Report:
         rep.err(f"missing {ch.rel}/tickets/ (openspec-to-tickets)")
     else:
         check_ticket_design(rep, ch, tickets)
+    check_project_standards(rep, ch, require=True)
     check_analysis(rep, ch)
     check_test_cases(rep, ch, tickets or [], require=True)
     if not approval_date(ch):
         rep.err(f"proposal.md has no **Approved:** YYYY-MM-DD: {CFG.owner} has not approved the change")
-    outside = [f for f in diff_files(f"{base_ref()}...HEAD") if not f.startswith(ch.rel + "/")]
+    outside = [f for f in diff_files(f"{base_ref()}...HEAD")
+               if not f.startswith(ch.rel + "/") and f != "openspec/project-standards.md"]
     if outside:
         rep.err(f"the branch already changes files outside {ch.rel}/ ({', '.join(outside[:5])}): only a spec-only "
                 f"branch is merged into {CFG.merge_into} early; the code goes in at step 9 (reviewer-merge-change)")
-    for e in remote_sync_errors(require_remote=True, require_pushed=True, require_clean=True):
+    for e in remote_sync_errors(require_remote=True, require_pushed=True, require_clean=True, branch=branch):
         rep.err(e)
     if CFG.merge_into == CFG.base:
         rep.err("workflow.toml has no separate merge_branch: nothing to merge the spec into")
@@ -1645,8 +1837,8 @@ def verify_spec(ch: Change) -> Report:
 
 def cmd_verify_spec(args: argparse.Namespace) -> int:
     ch = load_change(args.change)
-    require_change_branch(ch)
-    return verify_spec(ch).finish()
+    br = find_change_branch(ch.name)
+    return verify_spec(ch, branch=br).finish()
 
 
 def resolve_round(ch: Change, args: argparse.Namespace, role: str) -> int:
@@ -1659,15 +1851,16 @@ def resolve_round(ch: Change, args: argparse.Namespace, role: str) -> int:
     return max(rounds) if rounds else default_round(ch, "reviewer")
 
 
-def check_done_tickets_pushed(rep: Report, ch: Change) -> None:
+def check_done_tickets_pushed(rep: Report, ch: Change, branch: str | None = None) -> None:
     """Every finished ticket (Status: done) must have its commits pushed to <remote>/<branch>."""
-    if not is_change_branch(ch.name):
+    br = branch or active_change_branch(ch.name)
+    if not br:
         return
     done = [t for t in (ticket_list(ch) or []) if t.status == "done"]
     if not done:
         return
     fetch_remote()
-    upstream = f"{CFG.remote}/{current_branch()}"
+    upstream = f"{CFG.remote}/{br}"
     if not resolve(upstream):
         return
     commits = ticket_commits(done)
@@ -1675,15 +1868,26 @@ def check_done_tickets_pushed(rep: Report, ch: Change) -> None:
         unpushed = [sha for sha in commits[t.id] if not is_ancestor(sha, upstream)]
         if unpushed:
             rep.err(f"{t.id} is marked done, but commit {unpushed[0]} is not pushed to {upstream}: "
-                    f"push after every ticket (`git push {CFG.remote} {current_branch()}`)")
+                    f"push after every ticket (`git push {CFG.remote} {br}`)")
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    require_change_branch_name(args.change)
+    br = find_change_branch(args.change)
     rep = Report(f"sync {args.change}")
-    for e in remote_sync_errors(require_remote=True, require_pushed=True, require_clean=True):
+    for e in remote_sync_errors(require_remote=True, require_pushed=True, require_clean=True, branch=br):
         rep.err(e)
     check_branch_origin(rep)
+    if not rep.errors:
+        sha = (resolve("HEAD") or "")[:8]
+        if current_branch() == br:
+            git("switch", "--quiet", "--detach")
+            print(f"released {br} (detached HEAD at {sha})")
+        else:
+            print(f"{br} already released (detached HEAD at {sha})")
+        holders = worktree_holders(br)
+        if holders:
+            rep.err(f"{br} is still checked out in worktree {', '.join(holders)}: "
+                    f"run `git switch --detach` there so others can switch and pull")
     return rep.finish()
 
 
@@ -1722,13 +1926,15 @@ def cmd_tickets(args: argparse.Namespace) -> int:
         die(f"{ch.rel} has no tickets/ folder yet (openspec-to-tickets skill)")
     rep = Report(f"tickets {ch.name}")
     check_ticket_design(rep, ch, tickets)
+    check_project_standards(rep, ch)
     check_analysis(rep, ch)
     tcs = check_test_cases(rep, ch, tickets)
-    if is_change_branch(ch.name):
+    br = active_change_branch(ch.name)
+    if br:
         any_done = any(t.status == "done" for t in tickets)
-        for e in remote_sync_errors(require_remote=any_done, require_pushed=False):
+        for e in remote_sync_errors(require_remote=any_done, require_pushed=False, branch=br):
             rep.err(e)
-        check_done_tickets_pushed(rep, ch)
+        check_done_tickets_pushed(rep, ch, branch=br)
     if tcs:
         auto_n = sum(1 for tc in tcs if tc.mode == "auto")
         print(f"test cases: {auto_n} auto, {len(tcs) - auto_n} manual")
@@ -1893,6 +2099,9 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("info", help="print the project settings and the role of this checkout")
     s.set_defaults(func=cmd_info)
+
+    s = sub.add_parser("standards", help="verify openspec/standards.md and confirmed openspec/project-standards.md")
+    s.set_defaults(func=cmd_standards)
 
     s = sub.add_parser("sync", help="check the change branch is clean, pulled and pushed to the remote")
     s.add_argument("change")

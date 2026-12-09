@@ -13,7 +13,7 @@ Your hand-off is accepted only when `python3 openspec/scripts/gate.py verify-cod
 
 - A `file:line` that does not exist at your commit. Every reference in verification.md is checked.
 - A scenario line without a test `file:line` that proves it (or `manual: <steps>` when no automated test can exist); an `auto` test case (`TC01`, … from `test-cases.md`) without a test `file:line`; a ticket line without a `file:line`.
-- Editing `test-cases.md` after approval: those black-box test cases are fixed by the designer and the owner.
+- Editing `test-cases.md`, `openspec/standards.md` or `openspec/project-standards.md` after approval: black-box test cases and engineering standards are fixed by the designer and the owner.
 - A "Self-review" with no `file:line`, or copied word for word from your previous round.
 - A ticket whose commits change product code but no test, unless its "Ticket coverage" line says `TNN: no test because …`.
 - A test file that loses test cases or assertion lines against the base branch, unless you write `<test file>: removed because …`. New test cases with no assertion line.
@@ -30,9 +30,9 @@ Your hand-off is accepted only when `python3 openspec/scripts/gate.py verify-cod
 ## 0. Setup
 
 - `python3 openspec/scripts/gate.py info`: the line marked "← this checkout" must be the coder. If it is the reviewer or designer, stop: you are in the wrong folder.
-- You are on `change/NNNN-<name>` (`git branch --show-current`). Pull first: `git fetch origin && git pull --ff-only origin change/NNNN-<name>`. Cannot fast-forward → the branch diverged: stop and tell the user. Never force, rebase or reset.
+- Re-enter `change/NNNN-<name>` and pull first (the last ticket's `gate.py sync` detached HEAD): `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`, then confirm with `git branch --show-current`. Cannot fast-forward → the branch diverged: stop and tell the user. Never force, rebase or reset.
 - Round `N` = (number of `## Round` headings in `review.md`, 0 if missing) + 1.
-- Read `openspec/lessons.md` before you self-review: the review checks every lesson.
+- Read `openspec/standards.md` (`S1`–`S10`), `openspec/project-standards.md` (`PS1`…) and `openspec/lessons.md` (`L1`…) before you self-review: the review checks every standard and lesson.
 
 ## 1. Self-review before testing
 
@@ -44,8 +44,8 @@ Read the full diff (`git diff <base>...HEAD`, base from `gate.py info`, plus unc
 - [ ] Nothing outside the proposal's scope (lesson L1). An unavoidable extra change is listed in verification.md with the reason.
 - [ ] Errors and edge cases from the scenarios are handled: empty input, network failure and timeouts, unauthorized, not found, framework-generated errors (L2).
 - [ ] No secrets, `.env`, keys, keystores, tokens, large binaries, generated output or debug leftovers (`print`, `debugPrint`, `dd()`, `dump()`, `console.log`, commented-out code). No `skip:`, `solo:`, `->skip()`, `->only()`, `markTestSkipped()` added to tests.
-- [ ] Follows the repository's `AGENTS.md` and the conventions of the code around it.
-- [ ] You did not edit `proposal.md`, `specs/`, `design.md`, `analysis.md`, `test-cases.md` or `checks.txt`. If one of them is wrong, stop and tell the user.
+- [ ] Complies with `openspec/standards.md` (`S1`–`S10`: UI states & uniform API errors, layering & strict types, DB indexes/transactions/UTC/non-float money, timeouts & idempotency, server authz/IDOR/escaping, boundary-only deterministic mocks, no silent catches & redacted logs, bounded queries/streams & resource cleanup, `.env.example` & fail-fast config, backward-compatible API/migrations), `openspec/project-standards.md` (`PS1`…), the repository's `AGENTS.md`, and surrounding conventions.
+- [ ] You did not edit `proposal.md`, `specs/`, `design.md`, `analysis.md`, `test-cases.md`, `checks.txt`, `openspec/standards.md` or `openspec/project-standards.md`. If one of them is wrong, stop and tell the user.
 
 ## 2. Commit the code
 
@@ -116,12 +116,10 @@ python3 openspec/scripts/gate.py verify-coder <name>
 git add openspec/changes/<name>/
 git commit -m "<name>: round N ready for review"
 git push origin change/NNNN-<name>
-python3 openspec/scripts/gate.py sync <name>   # must print GATE PASS
+python3 openspec/scripts/gate.py sync <name>   # must print GATE PASS (also runs git switch --detach)
 ```
 
-This commit only touches `openspec/changes/<name>/`; if it touches code, the evidence is stale: back to step 3. A rejected push (`non-fast-forward`) means someone else pushed: stop and tell the user; never force. If you cannot push, ask the user to push before notifying.
-
-If you share a `.git` with other agents (git worktrees), release the branch now: `git switch --detach`.
+This commit only touches `openspec/changes/<name>/`; if it touches code, the evidence is stale: back to step 3. `gate.py sync` verifies `0/0` with `origin` and automatically detaches HEAD so `change/NNNN-<name>` is free for the reviewer and any other worktree. A rejected push (`non-fast-forward`) means someone else pushed: stop and tell the user; never force. If you cannot push, ask the user to push and run `gate.py sync <name>` before notifying.
 
 ## 7. Notify the reviewer through ai-memory
 

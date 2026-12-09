@@ -43,9 +43,12 @@ In both branches, never create the root as a side effect: do not run `openspec i
    the **coder**. Make sure `git status --short` is empty (commit or stop first), run `git fetch origin`, find the
    branch with `git branch -a --list '*change/*-<name>'` (the designer creates it; never create one), switch with
    `git switch change/NNNN-<name>` (without `origin/`), and pull: `git pull --ff-only origin change/NNNN-<name>`
-   (cannot fast-forward → diverged: stop and tell the user; never force, rebase or reset). Before coding,
+   (cannot fast-forward → diverged: stop and tell the user; never force, rebase or reset). Read `openspec/standards.md`
+   (`S1`–`S10`), `openspec/project-standards.md` (`PS1`…) and `openspec/lessons.md` before coding, and never edit
+   `standards.md` or `project-standards.md`. Before coding,
    `proposal.md` must have `**Approved:**` and `python3 openspec/scripts/gate.py tickets "<name>"` must print
    `GATE PASS` (if `review.md` has an open `CHANGES_REQUESTED` round, run **coder-fix-review** instead).
+   <!-- /openspec-workflow-kit -->
 
 2. **Check status to understand the schema**
    ```bash
@@ -121,15 +124,18 @@ In both branches, never create the root as a side effect: do not run `openspec i
    <!-- openspec-workflow-kit -->
    **Workflow kit: one ticket = pull, code, commit, push.** Work ticket by ticket in the order
    `python3 openspec/scripts/gate.py tickets "<name>"` prints on its `next:` line:
-   - Before starting each ticket (especially when resuming in a new session), run
-     `git fetch origin && git pull --ff-only origin change/NNNN-<name>` so you are never behind `origin`.
+   - Before starting each ticket (both when resuming in a new session and after the previous ticket's `gate.py sync`
+     detached HEAD), run `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`
+     so you re-enter the branch and are never behind `origin`.
    - In `tickets/NN-<slug>.md` set `**Status:** doing`, read that ticket's rows in `test-cases.md` (shown on the `next:`
      line of `gate.py tickets`), implement only that ticket's task group in `tasks.md` (code plus automated tests for
      every `auto` `TCxx` assigned to that ticket and its acceptance criteria; never edit `test-cases.md`, and leave the
      ticket's acceptance-criteria checkboxes unticked until **coder-verify-change**), then set `**Status:** done`.
    - Commit that ticket alone (`<name> TNN: <ticket title>`), push immediately
-     (`git push origin change/NNNN-<name>`), and verify `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`)
-     before starting the next ticket. Never mix two tickets in one commit.
+     (`git push origin change/NNNN-<name>`), and run `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`,
+     which verifies `0/0` with `origin` and automatically runs `git switch --detach` to release the branch after every
+     push) before starting the next ticket. Never mix two tickets in one commit.
+   <!-- /openspec-workflow-kit -->
 
    For each pending task:
    - Show which task is being worked on
@@ -153,11 +159,13 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
    <!-- openspec-workflow-kit -->
    **Workflow kit: push on pause; verify and push on completion.**
-   - If pausing mid-change: every finished ticket must be committed and pushed to `origin/change/NNNN-<name>`
-     (`python3 openspec/scripts/gate.py sync "<name>"` prints `GATE PASS` once clean).
-   - When all ticket task groups are done: run the **coder-verify-change** skill (`gate.py checks --role coder`,
+   - If pausing mid-change: every finished ticket must be committed, pushed to `origin/change/NNNN-<name>` and released
+     via `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`, detached HEAD) so other worktrees/agents can pull.
+   - When all ticket task groups are done: run the **coder-verify-change** skill (re-enter `change/NNNN-<name>` with
+     `git fetch && git switch && git pull --ff-only`, run `gate.py checks --role coder`,
      mutations, tick ticket criteria, `verification.md`, `gate.py verify-coder`, commit, push `change/NNNN-<name>`,
-     `gate.py sync`, notify the reviewer) before reporting the change ready for review.
+     `gate.py sync` to release the branch, notify the reviewer) before reporting the change ready for review.
+   <!-- /openspec-workflow-kit -->
 
    Display:
    - Tasks completed this session

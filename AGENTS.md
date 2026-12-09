@@ -289,19 +289,19 @@ This repository works spec-first with three agents. Read `openspec/README.md` on
 
 | Role | Agent | Skills |
 |---|---|---|
-| Designer | Claude Code | `openspec-explore`, `openspec-propose`, `openspec-to-tickets`, `openspec-analyze-change`, `openspec-update-change` |
+| Designer | Claude Code | `openspec-setup-standards`, `openspec-explore`, `openspec-propose`, `openspec-to-tickets`, `openspec-analyze-change`, `openspec-update-change` |
 | Coder | Antigravity, model Neon | `openspec-apply-change`, `coder-verify-change`, `coder-fix-review` |
 | Reviewer | Antigravity, model Carbon | `review-change`, `reviewer-merge-change` |
 | Any agent, when the owner asks | | `release-change` (pull request of one tested change into the base branch), `hotfix` |
 
 Rules every agent follows:
 
-- Do only your role's work, in your role's checkout. The designer and the reviewer never write feature code; the coder never edits `proposal.md`, `specs/`, `design.md`, `analysis.md`, `test-cases.md` or `checks.txt`, and in `tickets/` changes only `**Status:**` and ticks.
-- Start every step with `git fetch origin` and `git pull --ff-only origin change/NNNN-<name>`; end it (and every ticket commit in step 4) by committing, pushing that branch, and checking `python3 openspec/scripts/gate.py sync <name>` (`GATE PASS`), then notify the next agent through ai-memory. Never force-push, rebase or reset a shared branch; a diverged branch means stop and tell the owner.
+- Do only your role's work, in your role's checkout. The designer and the reviewer never write feature code; the coder never edits `proposal.md`, `specs/`, `design.md`, `analysis.md`, `test-cases.md`, `checks.txt`, `openspec/standards.md` or `openspec/project-standards.md`, and in `tickets/` changes only `**Status:**` and ticks.
+- Start every step (and every ticket in step 4 or fix batch in step 7) with `git fetch origin`, `git switch change/NNNN-<name>` and `git pull --ff-only origin change/NNNN-<name>`; end every push of that branch by checking `python3 openspec/scripts/gate.py sync <name>` (`GATE PASS`: confirms `0/0` with `origin` and automatically runs `git switch --detach` to release the branch so other worktrees and agents can switch and pull without error), then notify the next agent through ai-memory. After pushing the merge branch (steps 3 and 9), always run `git switch --detach` too. Never force-push, rebase or reset a shared branch; a diverged branch means stop and tell the owner.
 - Branches: change branches start from the base branch (`gate.py info`); the merge branch receives the approved spec from the designer at approval (`gate.py verify-spec`, spec only) and the finished change from the reviewer in `reviewer-merge-change`, with the owner's go-ahead. Nobody merges into or pushes the base branch: it changes only through pull requests the owner merges. Never merge the merge branch into a change branch. Releases: one change at a time, a pull request from its change branch into the base branch (`release-change`). Hotfixes: `hotfix/<name>` from the base branch, with pull requests into both branches (`hotfix`). The owner merges pull requests; agents never do.
 - Write reports in your own words, citing real `file:line` and test `file:line`; never copy from the other role's report or your earlier round. The gate checks.
 - Every hand-off needs `GATE PASS` from `openspec/scripts/gate.py`. When the gate fails, fix the work, never the gate or `evidence/`.
-- Read `openspec/lessons.md` before building or reviewing a change.
+- Read `openspec/standards.md` (universal baseline `S1`–`S10`), `openspec/project-standards.md` (project rules `PS1`…, confirmed with the owner via `openspec-setup-standards` before the first approval) and `openspec/lessons.md` before designing, building or reviewing a change.
 - Look up framework APIs in the installed sources and docs; never guess them. Never add or upgrade dependencies unless a ticket says so.
 - Stuck twice on the same error, or a ticket is unclear or too big: stop and tell the user what you tried.
 <!-- openspec-workflow-kit:end -->

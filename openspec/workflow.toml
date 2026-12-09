@@ -91,7 +91,7 @@ setup = "pnpm install --frozen-lockfile"
 [[components]]
 name = "repo"
 path = "."
-check = "pnpm build && pnpm lint && pnpm typecheck"
+check = "pnpm build && pnpm lint && pnpm typecheck && pnpm dup"
 tools = ["pnpm", "node"]
 requires = ["node_modules"]
 setup = "pnpm install --frozen-lockfile"

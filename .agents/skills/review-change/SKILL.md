@@ -57,7 +57,7 @@ It runs the check of every touched component, `openspec validate --strict` and e
 
 ## 3. Independent review, before reading the coder's report
 
-Read in this order: `proposal.md`, `analysis.md`, `specs/**/spec.md`, `design.md`, `test-cases.md`, `python3 openspec/scripts/gate.py tickets <name>`, `tasks.md`, `checks.txt`, earlier rounds of `review.md`, `openspec/lessons.md`, then the diff:
+Read in this order: `proposal.md`, `analysis.md`, `specs/**/spec.md`, `design.md`, `test-cases.md`, `python3 openspec/scripts/gate.py tickets <name>`, `tasks.md`, `checks.txt`, earlier rounds of `review.md`, `openspec/standards.md` (`S1`–`S10`), `openspec/project-standards.md` (`PS1`…), `openspec/lessons.md`, then the diff:
 
 - Full diff: `git diff <base>...HEAD -- . ':(exclude)openspec/changes/<name>'` (base from `gate.py info`)
 - Round 1, per ticket: `git log --oneline <base>..HEAD` lists one commit `<name> TNN: …` per ticket.
@@ -65,7 +65,7 @@ Read in this order: `proposal.md`, `analysis.md`, `specs/**/spec.md`, `design.md
 
 **Ticket by ticket** (round 1): for every acceptance criterion and every `auto` test case (`TCxx` in `test-cases.md`) find the code that delivers it and the test that proves it — verify the test passes `TCxx`'s exact input and asserts `TCxx`'s exact expected result, not a weaker condition — and check the commit holds only that ticket's work (anything else is a Scope finding, L1). A criterion ticked or a `TCxx` claimed passing when not met is **[Blocking]** (false claim).
 
-Review every changed file: spec coverage (a test that would fail without the code), correctness and edge cases, regressions (`git grep` the callers of every changed function, route and widget), scope, safety (secrets, `.env`, injection, authorization, mass assignment, unsafe file or shell operations, tokens on the device), the repository's `AGENTS.md`, tests that assert rather than just run, ticks that match the code, and the decisions recorded in `analysis.md`.
+Review every changed file: spec coverage (a test that would fail without the code), correctness and edge cases, regressions (`git grep` the callers of every changed function, route and widget), scope, baseline standards `S1`–`S10` (`openspec/standards.md`), project standards `PS1`… (`openspec/project-standards.md`), safety (secrets, `.env`, injection, authorization/IDOR, mass assignment, unsafe file or shell operations, tokens on the device, PII redaction in logs), the repository's `AGENTS.md`, tests that assert rather than just run (mocking only external boundaries per `S6`), ticks that match the code, and the decisions recorded in `analysis.md`. Cite any violated `S<n>` or `PS<n>` in your findings and summarise compliance under `Safety` and `Conventions` in `### Checklist`.
 
 **Where the coder's model is blind.** Pick the questions that fit; answer each with a `file:line` or a command:
 
@@ -136,10 +136,10 @@ python3 openspec/scripts/gate.py verify-review <name>     # must print GATE PASS
 git add openspec/
 git commit -m "<name>: review round N (CHANGES_REQUESTED)"   # or (APPROVED)
 git push origin change/NNNN-<name>
-python3 openspec/scripts/gate.py sync <name>              # must print GATE PASS
+python3 openspec/scripts/gate.py sync <name>              # must print GATE PASS (also runs git switch --detach)
 ```
 
-`GATE FAIL` → fix the review, not the gate or the evidence. A rejected push means someone pushed meanwhile: stop and tell the owner; never force. If you share a `.git` with other agents, release the branch: `git switch --detach`.
+`GATE FAIL` → fix the review, not the gate or the evidence. `gate.py sync` confirms `0/0` with `origin` and automatically detaches HEAD so `change/NNNN-<name>` is released for the coder or the next step. A rejected push means someone pushed meanwhile: stop and tell the owner; never force.
 
 ## 9. Notify
 

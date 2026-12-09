@@ -84,6 +84,9 @@ In both branches, never create the root as a side effect: do not run `openspec i
    `0001`), then `git switch -c change/NNNN-<name> origin/<base>`. If continuing an existing change instead, switch to
    its branch and pull first: `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`
    (cannot fast-forward → diverged: stop and tell the owner). All the change's files are committed on that branch.
+   Read `openspec/standards.md` (`S1`–`S10`) and `openspec/project-standards.md` (`PS1`…) before drafting specs and
+   design so requirements and technical choices follow both baseline and project standards.
+   <!-- /openspec-workflow-kit -->
 
    If the user is continuing an existing change, skip this step and use its status.
 
@@ -162,10 +165,13 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
    Run the **openspec-to-tickets** skill: it writes `tickets/NN-<slug>.md` and regroups `tasks.md` one group per
    ticket. `python3 openspec/scripts/gate.py tickets "<name>"` must pass its ticket checks. Commit the change folder
-   on `change/NNNN-<name>`, push it (`git push -u origin change/NNNN-<name>`), and confirm remote sync with
-   `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`), so any agent can read it. Then go straight on to
+   on `change/NNNN-<name>`, push it (`git push -u origin change/NNNN-<name>`), and confirm remote sync + branch release
+   with `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`, which detaches HEAD so the branch is free for any
+   worktree or agent). Then go straight on to
    step 2, the technical analysis and black-box test cases (**openspec-analyze-change**). Never ask the owner to approve
-   (`**Approved:**`) before `analysis.md` has `**Confirmed:**` and `test-cases.md` passes `gate.py tickets`.
+   (`**Approved:**`) before `openspec/project-standards.md` is confirmed (`gate.py standards`, via
+   **openspec-setup-standards**), `analysis.md` has `**Confirmed:**` and `test-cases.md` passes `gate.py tickets`.
+   <!-- /openspec-workflow-kit -->
 
 8. **Show final status**
    ```bash
@@ -179,8 +185,8 @@ After completing all artifacts, summarize:
 - List of artifacts created with brief descriptions, plus any conditional artifact you skipped and why
 - What's ready: "All artifacts needed for implementation are ready."
 - The ticket list (TNN, title, blocked by, scenarios), for the owner to approve together with the design
-- That the change is committed and `change/NNNN-<name>` is pushed
-- Next (workflow kit): step 2, the technical analysis and black-box `test-cases.md` (openspec-analyze-change), then the owner's approval. The coder starts only after `**Approved:**`.
+- That the change is committed, `change/NNNN-<name>` is pushed, and `gate.py sync` released the branch
+- Next (workflow kit): step 2, the technical analysis and black-box `test-cases.md` (openspec-analyze-change), then the owner's approval (requires confirmed `openspec/project-standards.md`). The coder starts only after `**Approved:**`.
 
 **Artifact Creation Guidelines**
 

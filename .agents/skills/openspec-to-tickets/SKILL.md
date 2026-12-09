@@ -24,7 +24,7 @@ The files are the contract. `python3 openspec/scripts/gate.py tickets <name>` ch
 
 ## 1. Gather context
 
-Read `proposal.md`, every `specs/**/spec.md`, `design.md`, `tasks.md`, `checks.txt` (if any), `analysis.md` (if any), `test-cases.md` (if any), `openspec/lessons.md`, and the existing `tickets/` when updating. List every `#### Scenario:` with its capability (the folder under `specs/`): each one must land in a ticket.
+Read `proposal.md`, every `specs/**/spec.md`, `design.md`, `tasks.md`, `checks.txt` (if any), `analysis.md` (if any), `test-cases.md` (if any), `openspec/standards.md` (`S1`–`S10`), `openspec/project-standards.md` (`PS1`…), `openspec/lessons.md`, and the existing `tickets/` when updating. List every `#### Scenario:` with its capability (the folder under `specs/`): each one must land in a ticket.
 
 ## 2. Look at the code (briefly)
 
@@ -109,12 +109,12 @@ python3 openspec/scripts/gate.py tickets <name>    # must print GATE PASS
 openspec validate <name> --strict
 git add openspec/changes/<name>/ && git commit -m "<name>: tickets"
 git push -u origin change/NNNN-<name>
-python3 openspec/scripts/gate.py sync <name>       # must print GATE PASS
+python3 openspec/scripts/gate.py sync <name>       # must print GATE PASS (releases branch via git switch --detach)
 ```
 
 Then go to step 2, the technical analysis (**openspec-analyze-change**). Do not ask for approval before `analysis.md` has `**Confirmed:**`.
 
-**Recording the approval (step 3).** When the owner approves the design, the ticket list and `test-cases.md`: first pull the latest change branch (`git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`; cannot fast-forward → stop and tell the owner), then add `**Approved:** YYYY-MM-DD` right after the `**Risk:**` line of `proposal.md`, commit it with `test-cases.md`, tickets and tasks (`<name>: approved`), push, and check the remote has it:
+**Recording the approval (step 3).** Before recording approval, `openspec/project-standards.md` must be confirmed (`python3 openspec/scripts/gate.py standards` prints `GATE PASS`; if it is still `DRAFT`, run **openspec-setup-standards** with the owner first). When the owner approves the design, the ticket list and `test-cases.md`: first pull the latest change branch (`git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`; cannot fast-forward → stop and tell the owner), then add `**Approved:** YYYY-MM-DD` right after the `**Risk:**` line of `proposal.md`, commit it with `test-cases.md`, tickets and tasks (`<name>: approved`), push, and check the remote has it:
 
 ```bash
 git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>
@@ -122,7 +122,7 @@ git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin c
 python3 openspec/scripts/gate.py tickets <name>    # GATE PASS, including the step 2 checks
 git add openspec/changes/<name>/ && git commit -m "<name>: approved"
 git push origin change/NNNN-<name>
-python3 openspec/scripts/gate.py sync <name>       # GATE PASS (clean, 0/0 with origin)
+python3 openspec/scripts/gate.py sync <name>       # GATE PASS (clean, 0/0 with origin, detaches HEAD)
 ```
 
 The commit that sets `**Approved:**` is the baseline the gate compares tickets against.
@@ -139,10 +139,10 @@ git switch --detach
 
 Never merge `<merge>` back into the change branch. A conflict here means another change edits the same spec folder name: stop and tell the owner. If the owner re-approves later (updated tickets) and the branch still has no code, merge again the same way; once code exists, the merge branch gets the newer spec only in step 9.
 
-If you share a `.git` with the coder (worktrees), make sure the change branch is released (`git switch --detach`). Then notify the coder with `memory_message_send` (workspace/project from `gate.py info`, `from_agent` the designer, `to_agent` the coder, `subject: "[openspec] <name>: READY_TO_BUILD"`, `nature: "measured"`, `evidence: "branch change/NNNN-<name> at <sha>"`, `body`: the change, branch, risk, ticket count, and "run openspec-apply-change").
+Notify the coder with `memory_message_send` (workspace/project from `gate.py info`, `from_agent` the designer, `to_agent` the coder, `subject: "[openspec] <name>: READY_TO_BUILD"`, `nature: "measured"`, `evidence: "branch change/NNNN-<name> at <sha>"`, `body`: the change, branch, risk, ticket count, and "run openspec-apply-change").
 
 ## Updating tickets later
 
 - Start by pulling the branch: `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>` (cannot fast-forward → stop and tell the owner).
 - Before the coder starts: rewrite freely (keeping `test-cases.md` Ticket and Scenario columns in step if `test-cases.md` already exists), then show the owner the new list, commit, push `change/NNNN-<name>`, and run `python3 openspec/scripts/gate.py sync <name>`.
-- After the coder started: never renumber or delete a ticket that is `doing` or `done` (or an existing `TCxx` in `test-cases.md`). New scope → a new ticket and new `TCxx` rows at the end. A `done` ticket whose requirement changed → set it back to `todo`, update its `TCxx` rows if needed, and say why under `## What`. Then the owner re-approves: update the `**Approved:**` date, commit, push and run `python3 openspec/scripts/gate.py sync <name>`, so the gate's baseline moves with it.
+- After the coder started: never renumber or delete a ticket that is `doing` or `done` (or an existing `TCxx` in `test-cases.md`). New scope → a new ticket and new `TCxx` rows at the end. A `done` ticket whose requirement changed → set it back to `todo`, update its `TCxx` rows if needed, and say why under `## What`. Then the owner re-approves: re-enter `change/NNNN-<name>` if detached (`git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`), update the `**Approved:**` date, commit, push and run `python3 openspec/scripts/gate.py sync <name>`, so the gate's baseline moves with it and the branch is released again.
