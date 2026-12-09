@@ -1,9 +1,10 @@
 # OpenSpec workflow
 
-> Installed by **openspec-workflow-kit**. Re-installing the kit overwrites this file, `scripts/` and the kit's skills.
+> Installed by **openspec-workflow-kit**. Re-installing the kit overwrites this file, `standards.md`, `scripts/` and the kit's skills.
 > Project facts (branches, owner, agents, components and their check commands) live in
-> [`workflow.toml`](workflow.toml); OpenSpec rules in [`config.yaml`](config.yaml); review lessons in
-> [`lessons.md`](lessons.md). Those three belong to the project and are never overwritten.
+> [`workflow.toml`](workflow.toml); OpenSpec rules in [`config.yaml`](config.yaml); project-specific standards in
+> [`project-standards.md`](project-standards.md); review lessons in [`lessons.md`](lessons.md).
+> Those four belong to the project and are never overwritten.
 > `python3 openspec/scripts/gate.py info` prints what the scripts read from them.
 
 The project uses [OpenSpec](https://openspec.dev/docs) to work **spec-driven**: people and agents agree in Markdown on *what* to build before any code is written. Three agents share the work, each with one job, and a gate script checks every hand-off against evidence instead of trusting claims.
@@ -14,10 +15,12 @@ The project uses [OpenSpec](https://openspec.dev/docs) to work **spec-driven**: 
 
 ```text
 openspec/
-├── README.md          ← this file (kit)
-├── workflow.toml      ← project facts: branches, owner, agents, components + check commands (project)
-├── config.yaml        ← OpenSpec context and per-artifact rules (project)
-├── lessons.md         ← numbered lessons L1, L2, … from reviews; every review checks each (project)
+├── README.md              ← this file (kit)
+├── standards.md           ← universal baseline engineering standards S1–S10 for every project (kit)
+├── workflow.toml          ← project facts: branches, owner, agents, components + check commands (project)
+├── config.yaml            ← OpenSpec context and per-artifact rules (project)
+├── project-standards.md   ← stack & domain standards PS1… suggested by AI and confirmed by the owner (project)
+├── lessons.md             ← numbered lessons L1, L2, … from reviews; every review checks each (project)
 ├── scripts/
 │   ├── gate.py        ← the gate: runs checks, writes signed evidence, verifies each hand-off (kit)
 │   ├── board.py       ← status board: which step each change is at, whose turn it is (kit)
@@ -51,9 +54,9 @@ openspec/
 
 | Role | Agent | Does | Never does |
 |---|---|---|---|
-| **Owner** | a person (`owner` in workflow.toml) | Explores with the designer, answers the analysis questions, confirms the analysis, approves spec, tickets and `test-cases.md`, says go for the merge into the merge branch, runs the `manual` test cases there by hand, merges pull requests into the base branch on GitHub (releases, hotfixes) | — |
-| **Designer** | Claude Code (`[agents.designer]`) | Explore, propose, specs, design, `checks.txt`, risk score, tickets, technical analysis and black-box `test-cases.md` (step 2), records the approval | Write feature code; merge |
-| **Coder** | Antigravity on **Neon** (`[agents.coder]`) | Builds one ticket at a time (including automated tests for every `auto` `TCxx`), tests the whole change, self-reviews, writes `verification.md`, fixes review findings | Edit proposal, specs, design, analysis, test-cases.md, checks.txt; merge; push the base branch |
+| **Owner** | a person (`owner` in workflow.toml) | Confirms `project-standards.md`, explores with the designer, answers the analysis questions, confirms the analysis, approves spec, tickets and `test-cases.md`, says go for the merge into the merge branch, runs the `manual` test cases there by hand, merges pull requests into the base branch on GitHub (releases, hotfixes) | — |
+| **Designer** | Claude Code (`[agents.designer]`) | Suggests `project-standards.md` (`openspec-setup-standards`), explore, propose, specs, design, `checks.txt`, risk score, tickets, technical analysis and black-box `test-cases.md` (step 2), records the approval | Write feature code; merge |
+| **Coder** | Antigravity on **Neon** (`[agents.coder]`) | Builds one ticket at a time following `standards.md` and `project-standards.md` (including automated tests for every `auto` `TCxx`), tests the whole change, self-reviews, writes `verification.md`, fixes review findings | Edit proposal, specs, design, analysis, test-cases.md, checks.txt, standards.md, project-standards.md; merge; push the base branch |
 | **Reviewer** | Antigravity on **Carbon** (`[agents.reviewer]`) | The one code review per round: re-runs the checks, reviews the diff, breaks the code to prove the tests, writes `review.md`, adds fix tasks and lessons; after APPROVED, with the owner's go-ahead, archives the change and merges it into the merge branch | Write feature code; merge without the go-ahead; touch the base branch |
 
 Agents talk through **ai-memory messages** (workspace and project in `workflow.toml [memory]`). A message is only a pointer: the repository is the source of truth, and when they disagree the repository wins. If ai-memory is down the workflow still works: open the next agent and run its skill with the change name.
@@ -144,21 +147,22 @@ When unsure, take the higher score. A missing line counts as 10. The thresholds 
 | 8 | Go-ahead | Owner | answers the reviewer | The reviewer asks every time: what changed, what is left as Should fix / Nit, what to test by hand |
 | 9 | Archive + merge | Reviewer | `reviewer-merge-change` | `verify-archive`, `openspec-archive-change` (delta specs → `specs/`), push the change branch, merge into the merge branch, push; MERGED to the designer and coder |
 
-### Every step: pull at the start, push at the end
+### Every step (and ticket): switch + pull at the start, push + release (`sync`) at the end
 
-The remote is the hand-off. Whoever finishes a step **pushes `change/NNNN-<name>`** before notifying the next agent; whoever starts a step **pulls it first**. So an agent on another machine, or a fresh session, always continues exactly where the last one stopped.
+The remote is the hand-off. Whoever finishes a step—or a ticket commit—**pushes `change/NNNN-<name>` and releases it (`gate.py sync <name>`, which runs `git switch --detach`)** before moving on or notifying the next agent; whoever starts a step or ticket **switches to it and pulls it first**. That way no checkout or git worktree ever holds a pushed branch locked, and every agent or machine continues cleanly from the latest remote tip.
 
 | When | Command |
 |---|---|
-| Start of a step, after `git switch` to the branch | `git fetch origin` then `git pull --ff-only origin change/NNNN-<name>` |
+| Start of a step or ticket | `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>` |
 | End of a step (and after every ticket commit in step 4) | `git push origin change/NNNN-<name>` (`-u` the first time) |
-| Check you are in sync | `python3 openspec/scripts/gate.py sync <name>` (`GATE PASS`: clean tree, `0	0` with `origin/change/NNNN-<name>`) |
+| Verify sync & release the branch (mandatory after every push) | `python3 openspec/scripts/gate.py sync <name>` (`GATE PASS`: clean tree, `0	0` with `origin/change/NNNN-<name>`, and automatically runs `git switch --detach`) |
+| After pushing the merge branch (steps 3 and 9) | `git switch --detach` (never leave `<merge>` checked out either) |
 
-- Push only change branches. The merge branch is pushed only in step 9, with the owner's go-ahead; the base branch never (pull requests only).
+- Push only change branches. The merge branch is pushed only in steps 3 (spec-only) and 9, and detached right after; the base branch never (pull requests only).
 - `pull --ff-only` cannot fast-forward, or a push is rejected (`non-fast-forward`): the branch diverged. Stop and tell the owner. **Never** `--force`, `reset --hard` or `rebase` a shared branch.
-- Not on the remote yet (`couldn't find remote ref`): skip the pull; the push at the end creates it.
-- An agent that cannot push asks the user to push before it notifies anyone.
-- Agents sharing one `.git` (worktrees): a branch can be checked out in one worktree only, so release it after pushing (`git switch --detach`). Never `--force` or `--ignore-other-worktrees` past "already checked out".
+- Not on the remote yet (`couldn't find remote ref`): skip the pull; the push at the end creates it, and `gate.py sync <name>` releases it.
+- An agent that cannot push asks the user to push and run `gate.py sync <name>` before it notifies anyone.
+- Never use `git switch --force` or `--ignore-other-worktrees` past "already used by worktree": if a branch is still checked out in another worktree, `gate.py sync` flags it and that worktree must release it (`git switch --detach`).
 
 ### Step 2: technical analysis
 
@@ -185,15 +189,16 @@ Agents can be "lazy": report "ran it, green" without running it, or write tests 
 
 | Command | Who | Catches |
 |---|---|---|
-| `gate.py info` | anyone | prints the project settings and which role this checkout is |
-| `gate.py sync <name>` | anyone | Uncommitted changes, branch not pushed yet, local commits not pushed, remote commits not pulled, diverged branch, or merge-branch commits leaked into the change branch |
+| `gate.py info` | anyone | prints the project settings, standards status, and which role this checkout is |
+| `gate.py standards` | designer, anyone | `openspec/standards.md` (`S1`–`S10`) missing or incomplete; `openspec/project-standards.md` still `DRAFT`, missing required sections, missing sequential `PS1`… rules, or missing `**Confirmed:** YYYY-MM-DD` |
+| `gate.py sync <name>` | anyone | Uncommitted changes, branch not pushed yet, local commits not pushed, remote commits not pulled, diverged branch, merge-branch commits leaked into the change branch, or another worktree holding the branch; automatically runs `git switch --detach` once clean and `0/0` with `origin` |
 | `gate.py checks <name> --role coder\|reviewer` | coder, reviewer | Branch behind or diverged from `origin` (or unpushed for reviewer); runs the check of every touched component (from workflow.toml), `openspec validate --strict` and every `checks.txt` line. Writes a signed log `evidence/round-N-<role>.txt` tied to the commit. Editing the log by hand is detected; changing code afterwards makes it stale |
 | `gate.py mutate <name> --role coder\|reviewer --file … --old … --new … --cmd …` | coder, reviewer | Branch behind or diverged from `origin` (or unpushed for reviewer); breaks the code on purpose, runs the test, restores. Tests still green (`SURVIVED`) = they do not check that behaviour. Refuses test files, code the change did not touch, and a test command that already fails on unbroken code |
-| `gate.py tickets <name>` | designer, coder | Branch behind or diverged from `origin`, finished (`done`) tickets whose commits are not pushed yet; malformed tickets, gaps in numbering, forward dependencies, unknown components, missing criteria, scenarios in no ticket, tasks.md groups not matching tickets; step 2 (an approved proposal needs a confirmed analysis and a valid `test-cases.md` covering every scenario, ticket and risk minimum). Prints the next ticket and its `TCxx` IDs |
+| `gate.py tickets <name>` | designer, coder | Branch behind or diverged from `origin`, finished (`done`) tickets whose commits are not pushed yet; malformed tickets, gaps in numbering, forward dependencies, unknown components, missing criteria, scenarios in no ticket, tasks.md groups not matching tickets; project standards & step 2 (an approved proposal needs confirmed `project-standards.md`, confirmed `analysis.md` and a valid `test-cases.md` covering every scenario, ticket and risk minimum). Prints the next ticket and its `TCxx` IDs |
 | `gate.py skeleton <name> --role …` | coder, reviewer | Prints a round frame listing every scenario, `TCxx` test case, ticket, changed file, lesson and open item, so nothing is skipped |
 | `gate.py verify-coder <name>` | coder | Branch behind/diverged from `origin` or unpushed code/ticket commits; no evidence, stale evidence, failing checks not explained, scenarios / `test-cases.md` (`TCxx`) / tickets not covered, `test-cases.md` edited after approval, unticked tasks not explained, review items not answered, disabled tests, secrets in the diff; **and against a lazy hand-off:** `file:line` references that do not exist, coverage or `auto` `TCxx` without a test `file:line`, a self-review without `file:line` or copied from the last round, a ticket that changes code but no test, tests or assertions removed without a reason, new tests without assertions, too few own mutations or a surviving one, merge-branch commits in the change branch |
 | `gate.py verify-review <name>` | reviewer | Branch behind/ahead/diverged from `origin`; checks not re-run, run in the coder's checkout, APPROVED with red or mismatching checks or while verify-coder fails, missing scenarios / `TCxx` test cases / tickets (each `pass` or `fail`) / files read / lessons, thin checklist, too few hypotheses or mutations for the risk, SURVIVED mutations ignored, previous round not re-checked; **and against a lazy review:** `file:line` references that do not exist, coverage or `auto` `TCxx` without a test `file:line`, findings without `file:line`, files read without a note, hypotheses without evidence or result, a confirmed hypothesis with nothing to fix, mutations repeating the coder's, text copied from verification.md or the last round |
-| `gate.py verify-spec <name>` | designer | Merging into the merge branch before approval, confirmed analysis or valid `test-cases.md`, with invalid tickets, with code already on the branch, or behind/unpushed |
+| `gate.py verify-spec <name>` | designer | Merging into the merge branch before approval, confirmed `project-standards.md`, confirmed analysis or valid `test-cases.md`, with invalid tickets, with code already on the branch, or behind/unpushed |
 | `gate.py verify-archive <name>` | reviewer | Archiving without APPROVED, a last review that fails the gate, code changed after the reviewed commit, uncommitted files, or branch behind/unpushed |
 
 The gate checks *whether* the work was done, and that the written report points at real code and real tests. *Whether it is right* is the reviewer's judgement. Both skills list what a lazy hand-off and a lazy review look like; the owner reads `review.md` before saying go in step 8.
@@ -228,6 +233,7 @@ With the hooks installed (`sh openspec/scripts/install-hooks.sh`, once per clone
 
 | Skill | Used by | Step |
 |---|---|---|
+| `openspec-setup-standards` | designer + owner | once after install (before first approval), or when stack/domain changes |
 | `openspec-explore`, `openspec-propose`, `openspec-update-change` (OpenSpec; all three patched by the kit) | designer | 1–3 |
 | `openspec-to-tickets` | designer | 1, 3 |
 | `openspec-analyze-change` | designer | 2 |

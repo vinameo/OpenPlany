@@ -35,7 +35,7 @@ Then run the **openspec-archive-change** skill for `<name>`: it merges the delta
 git add openspec/
 git commit -m "<name>: archive"
 git push origin change/NNNN-<name>
-python3 openspec/scripts/gate.py sync <name>               # must print GATE PASS
+python3 openspec/scripts/gate.py sync <name>               # must print GATE PASS (also runs git switch --detach)
 ```
 
 `GATE FAIL` → do not archive. Tell the owner what failed. Code changed after your reviewed commit means a new review round (`review-change`), not an archive.
@@ -47,14 +47,13 @@ git fetch origin
 git switch <merge> && git pull --ff-only origin <merge>
 git merge --no-ff change/NNNN-<name> -m "Merge change/NNNN-<name>"
 git push origin <merge>
+git switch --detach
 ```
 
-- **Merge conflict** (usually with another change already in `<merge>`): `git merge --abort`, stop and tell the owner, the designer and the coder which files conflict. **Never merge `<merge>` into the change branch**: the change must stay releasable on its own, and the gate refuses it. With the owner's OK, the coder resolves on a separate branch: `git switch -c merge/NNNN-<name> origin/<merge>`, `git merge --no-ff change/NNNN-<name>`, resolve, run the component checks, push `merge/NNNN-<name>`. You review only what the resolution changed (`git show --remerge-diff <that merge commit>`), then `git switch <merge> && git merge --ff-only origin/merge/NNNN-<name> && git push origin <merge>`.
-- **Push rejected** (someone pushed `<merge>` meanwhile): on `<merge>` only, `git reset --hard origin/<merge>` (your local merge commit is the only thing lost) and merge again. Never force-push.
+- **Merge conflict** (usually with another change already in `<merge>`): `git merge --abort`, `git switch --detach`, stop and tell the owner, the designer and the coder which files conflict. **Never merge `<merge>` into the change branch**: the change must stay releasable on its own, and the gate refuses it. With the owner's OK, the coder resolves on a separate branch: `git switch -c merge/NNNN-<name> origin/<merge>`, `git merge --no-ff change/NNNN-<name>`, resolve, run the component checks, push `merge/NNNN-<name>`, `git switch --detach`. You review only what the resolution changed (`git show --remerge-diff <that merge commit>`), then `git switch <merge> && git merge --ff-only origin/merge/NNNN-<name> && git push origin <merge> && git switch --detach`.
+- **Push rejected** (someone pushed `<merge>` meanwhile): on `<merge>` only, `git reset --hard origin/<merge>` (your local merge commit is the only thing lost), merge again, push and `git switch --detach`. Never force-push.
 - Keep the change branch on the remote, so its number is never reused.
 - **Never merge into or push `<base>`** (production). It is protected and changes only through pull requests the owner merges on GitHub, after testing the change on `<merge>` by hand; then the owner asks for `release-change`, a pull request from this change branch into `<base>`.
-
-Afterwards switch back off `<merge>` if other agents share your `.git`: `git switch --detach`.
 
 ## 4. Tell everyone
 

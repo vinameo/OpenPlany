@@ -130,6 +130,16 @@ def test_case_count(text: str) -> int:
     return len(re.findall(r"^\|\s*`?TC\d{2,}`?\s*\|", text, flags=re.MULTILINE))
 
 
+def standards_confirmed_text(text: str) -> bool:
+    clean = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    return bool(field_of(clean, "Confirmed")) and not re.search(r"^\*\*Status:\*\*\s*DRAFT\b", clean,
+                                                                flags=re.MULTILINE | re.IGNORECASE)
+
+
+def project_standards_confirmed(ref: str) -> bool:
+    return standards_confirmed_text(show(ref, "openspec/project-standards.md"))
+
+
 def analysis_step(analysis: str, has_tickets: bool, has_test_cases: bool) -> tuple[str, str, str] | None:
     """Step 2 (technical analysis + black-box test cases) before approval: (stage, who, what). None once done."""
     if field_of(analysis, "Confirmed"):
@@ -268,7 +278,13 @@ def classify(ch: Change, draft: Worktree | None, base_archive: set[str], merged:
                 ch.stage += f", {step2[0]}"
                 ch.next_who, ch.next_what = step2[1], step2[2]
             else:
-                ch.next_who, ch.next_what = OWNER, "approve the design, tickets and test cases"
+                ps_file = Path(draft.path) / "openspec" / "project-standards.md"
+                ps_ok = ps_file.is_file() and standards_confirmed_text(ps_file.read_text(encoding="utf-8"))
+                if not ps_ok:
+                    ch.next_who, ch.next_what = DESIGNER, (f"confirm openspec/project-standards.md with {OWNER} "
+                                                           "(openspec-setup-standards) before approval")
+                else:
+                    ch.next_who, ch.next_what = OWNER, "approve the design, tickets and test cases"
         else:
             ch.stage = "Branch without a design"
             ch.next_who, ch.next_what = DESIGNER, "write proposal/specs/design/tasks (openspec-propose)"
@@ -298,6 +314,10 @@ def classify(ch: Change, draft: Worktree | None, base_archive: set[str], merged:
             elif step2:
                 ch.stage = f"Design committed, {step2[0]}"
                 ch.next_who, ch.next_what = step2[1], step2[2]
+            elif not project_standards_confirmed(ref):
+                ch.stage = "Analysis and test cases ready, project-standards.md not confirmed yet"
+                ch.next_who, ch.next_what = DESIGNER, (f"confirm openspec/project-standards.md with {OWNER} "
+                                                       "(openspec-setup-standards) before approval")
             else:
                 ch.stage = f"Analysis and test cases ready, waiting for {OWNER} to approve the spec (step 3)"
                 ch.next_who, ch.next_what = OWNER, f"approve the design, tickets and test cases; {DESIGNER} records **Approved:**"
@@ -393,6 +413,8 @@ def render(wts: list[Worktree], changes: list[Change], show_all: bool) -> str:
         out.append(f"  {wt.role:<24} {short(wt.path):<36} {what}")
     if unpushed_base():
         out.append(f"  ! {unpushed_base()}")
+    if not project_standards_confirmed(CFG.base_ref()):
+        out.append(f"  ! openspec/project-standards.md is not confirmed on {CFG.base} yet (openspec-setup-standards)")
     out.append("")
 
     active = [c for c in changes if not c.done]

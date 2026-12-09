@@ -53,6 +53,7 @@ Revise existing artifacts. If an artifact is missing, identify it and show the n
    (`git switch change/NNNN-<name>`, without `origin/`), and pull the latest commits:
    `git pull --ff-only origin change/NNNN-<name>` (skip the pull only if the branch is not on `origin` yet; if it
    cannot fast-forward, the branch diverged — stop and tell the owner, never force, rebase or reset).
+   <!-- /openspec-workflow-kit -->
 
 2. **Get the change's artifacts**
    ```bash
@@ -101,10 +102,11 @@ Revise existing artifacts. If an artifact is missing, identify it and show the n
    before finishing (follow its "Updating tickets later" rules) and keep `test-cases.md` in step when it already exists.
    Show the ticket and test-case updates with the other revisions; write them only after the user confirms.
    `python3 openspec/scripts/gate.py tickets "<name>"` must print `GATE PASS`. Always commit the revised change files on
-   `change/NNNN-<name>`, push (`git push -u origin change/NNNN-<name>`), and verify remote sync with
-   `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`). If the change was already approved, the owner
-   re-approves: update the `**Approved:**` date, commit, push and run `gate.py sync "<name>"` again, so the coder
-   reads the new version.
+   `change/NNNN-<name>`, push (`git push -u origin change/NNNN-<name>`), and verify remote sync + release the branch with
+   `python3 openspec/scripts/gate.py sync "<name>"` (`GATE PASS`, detaches HEAD). If the change was already approved, the
+   owner re-approves: `git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>`, update the
+   `**Approved:**` date, commit, push and run `gate.py sync "<name>"` again, so the coder reads the new version.
+   <!-- /openspec-workflow-kit -->
 
 7. **Point to the next step (guidance only - NEVER act on it)**
    - Artifacts with empty `existingOutputPaths` and status `ready` or `blocked` -> give the CLI command for the next ready artifact.

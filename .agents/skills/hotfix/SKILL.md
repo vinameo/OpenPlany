@@ -24,9 +24,9 @@ Confirm with the owner what is broken and what "fixed" means (the expected behav
 - First a test that fails because of the bug, then the fix that makes it pass. No refactoring, no other improvements, no dependency changes.
 - Run the check of each touched component (the `check` commands `gate.py info` lists, e.g. `cd server && vendor/bin/pint --test && php artisan test`). All green, or tell the owner exactly what failed.
 - Prove the test: break the fix on purpose, run the test, watch it fail, restore (`git checkout -- <file>`).
-- Read `openspec/lessons.md`; the hotfix must not break one.
+- Read `openspec/standards.md` (`S1`–`S10`), `openspec/project-standards.md` (`PS1`…) and `openspec/lessons.md`; the hotfix must not break any of them.
 
-Commit (`hotfix: <what>`) and push: `git push -u origin hotfix/<short-name>`.
+Commit (`hotfix: <what>`), push (`git push -u origin hotfix/<short-name>`), and release the branch (`git switch --detach`) so it never stays locked in a worktree.
 
 ## 3. Two pull requests, the owner merges
 

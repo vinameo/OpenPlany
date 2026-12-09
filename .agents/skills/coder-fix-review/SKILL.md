@@ -31,7 +31,7 @@ description: Coder (Antigravity on the Neon model) step when the reviewer (Antig
 5. A `SURVIVED` mutation (`M<N>.<k>` in review.md) means no test checks that behaviour. Add or tighten the test, then prove it by hand: apply the same broken code, run the test and watch it fail, then `git checkout -- <file>`. The reviewer re-runs that mutation next round and it must be `KILLED`. Your own mutations for the next round (`gate.py mutate <name> --role coder`) are run by coder-verify-change; never use the reviewer's role.
 6. Commands the reviewer added to `checks.txt` must pass in your gate run. Never edit `checks.txt`.
 7. Never make a finding go away by weakening a test: deleting a test case or an assertion, loosening an expected value, or adding a skip. The gate counts test cases and assertion lines in every test file the change touches.
-8. Commit and push after each item or group of items (`git push origin change/NNNN-<name>`, then `python3 openspec/scripts/gate.py sync <name>`), so work is never only on your machine.
+8. Commit, push and release after each item or group of items (`git push origin change/NNNN-<name>`, then `python3 openspec/scripts/gate.py sync <name>` which verifies `0/0` with `origin` and detaches HEAD), so work is never only on your machine and the branch is never left locked. Re-enter with `git fetch origin && git switch change/NNNN-<name> && git pull --ff-only origin change/NNNN-<name>` before starting the next item (`coder-verify-change` also re-enters at setup).
 
 ## 4. Hand back
 
