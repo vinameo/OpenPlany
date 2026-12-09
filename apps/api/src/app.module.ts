@@ -1,9 +1,37 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AdminModule } from './admin/admin.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { validateEnv } from './config/env.validation.js';
+import { DatabaseModule } from './database/database.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
+import { UsersModule } from './users/users.module.js';
+import { WorkspacesModule } from './workspaces/workspaces.module.js';
+import { WorkItemsModule } from './workItems/workItems.module.js';
+import { StatesModule } from './states/states.module.js';
+import { PrioritiesModule } from './priorities/priorities.module.js';
 
 @Module({
-  imports: [],
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      cache: true,
+      // Real env vars (e.g. from docker compose) take precedence over .env files.
+      envFilePath: ['.env.local', '.env'],
+      validate: validateEnv,
+    }),
+    DatabaseModule,
+    AuthModule,
+    AdminModule,
+    UsersModule,
+    WorkspacesModule,
+    ProjectsModule,
+    WorkItemsModule,
+    StatesModule,
+    PrioritiesModule,
+  ],
   controllers: [AppController],
   providers: [AppService],
 })

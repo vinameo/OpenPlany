@@ -1,0 +1,55 @@
+.button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px 4px 4px;
+  border-radius: var(--mantine-radius-xl);
+  flex-shrink: 0;
+}
+
+.button:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.avatar {
+  flex-shrink: 0;
+}
+
+.name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header {
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.headerName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerEmail {
+  color: var(--mantine-color-dimmed);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767.98px) {
+  .button {
+    padding: 2px;
+    gap: 0;
+    min-height: 32px;
+  }
+
+  .name {
+    display: none;
+  }
+}

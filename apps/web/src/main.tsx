@@ -1,14 +1,17 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import '@repo/ui/styles.css';
-import { AppUiProvider } from '@repo/ui';
-import App from './App.tsx'
+import { createRoot } from "react-dom/client";
+import "./index.css";
+import "@repo/ui/styles.css";
+import "@mantine/notifications/styles.css";
+import { Notifications } from "@mantine/notifications";
+import { AppUiProvider } from "@repo/ui";
+import { initLanguage } from "./i18n/index.js";
+import { App } from "./App.tsx";
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <AppUiProvider defaultColorScheme="light">
-      <App />
-    </AppUiProvider>
-  </StrictMode>,
-)
+initLanguage();
+
+createRoot(document.getElementById("root")!).render(
+  <AppUiProvider defaultColorScheme="auto">
+    <Notifications />
+    <App />
+  </AppUiProvider>,
+);

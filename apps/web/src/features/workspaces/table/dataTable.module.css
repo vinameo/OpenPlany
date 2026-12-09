@@ -1,0 +1,30 @@
+.scrollContainer {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.scrollContainer > div {
+  width: 100%;
+  max-width: 100%;
+}
+
+.table {
+  width: 100%;
+  min-width: 100%;
+}
+
+.stickyHeader {
+  position: sticky;
+  left: 0;
+  background-color: var(--mantine-color-body);
+  z-index: 2;
+  white-space: nowrap;
+}
+
+.stickyColumn {
+  position: sticky;
+  left: 0;
+  background-color: var(--mantine-color-body);
+  z-index: 1;
+}

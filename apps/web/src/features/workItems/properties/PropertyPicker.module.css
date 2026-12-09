@@ -1,0 +1,44 @@
+.chipButton {
+  font-weight: 500;
+  border-style: solid;
+  color: var(--mantine-color-dimmed);
+}
+
+.chipButton:hover:not(:disabled):not([aria-disabled="true"]) {
+  background-color: var(--mantine-color-gray-1);
+}
+
+.chipButton[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.dropdown {
+  max-width: calc(100vw - 32px);
+}
+
+.optionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: var(--mantine-spacing-xs);
+}
+
+.optionLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+/* Scroll instead of growing off-screen. */
+.options {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.checkIcon {
+  color: var(--mantine-primary-color-filled);
+  flex-shrink: 0;
+}

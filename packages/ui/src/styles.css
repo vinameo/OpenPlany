@@ -1,8 +1,31 @@
 @import "@mantine/core/styles.css";
 
+/*
+ * App surface tokens. Brand palettes and text colours live in theme.ts;
+ * these only name the layers Mantine has no variable for.
+ */
 :root {
+  --app-color-accent: var(--mantine-color-electric-5);
+  --app-color-page: var(--mantine-color-gray-0);
+  --app-color-surface: var(--mantine-color-white);
+  --app-color-border: var(--mantine-color-gray-2);
+  --app-color-row-inherited: var(--mantine-color-gray-1);
+  --app-color-row-inherited-text: var(--mantine-color-gray-7);
+  /* Cards rely on page/card contrast in light mode, a hairline in dark mode. */
+  --app-color-card-border: transparent;
+  --app-glow: color-mix(in srgb, var(--app-color-accent) 16%, transparent);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --app-color-page: var(--mantine-color-dark-8);
+  --app-color-surface: var(--mantine-color-dark-7);
+  --app-color-border: var(--mantine-color-dark-5);
+  --app-color-row-inherited: var(--mantine-color-dark-5);
+  --app-color-row-inherited-text: var(--mantine-color-dark-1);
+  --app-color-card-border: var(--mantine-color-dark-5);
+  --app-glow: color-mix(in srgb, var(--app-color-accent) 10%, transparent);
 }
 
 html,
@@ -13,11 +36,16 @@ body,
 
 body {
   margin: 0;
-  background: var(--mantine-color-gray-0);
+  background: var(--app-color-page);
 }
 
-[data-mantine-color-scheme="dark"] body {
-  background: var(--mantine-color-dark-8);
+/* Titles in Cyber Black (light) / near-white (dark); body copy stays Charcoal. */
+:where(h1, h2, h3, h4, h5, h6) {
+  color: var(--mantine-color-bright);
+}
+
+.mantine-Anchor-root {
+  text-underline-offset: 3px;
 }
 
 * {

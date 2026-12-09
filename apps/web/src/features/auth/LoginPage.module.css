@@ -1,0 +1,126 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Block (not Mantine's inline-block) so the label starts at the field top, level with the link. */
+.label {
+  display: block;
+  width: fit-content;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+
+.required {
+  color: var(--mantine-color-error);
+}
+
+/* 48px controls are 12px radius; focus = primary border + soft 2px ring (Cyber Black light, Electric Yellow dark). */
+.input {
+  height: 48px;
+  min-height: 48px;
+  padding-inline: 16px;
+  border-color: var(--mantine-color-default-border);
+  border-radius: 12px;
+  font-size: 16px;
+  color: var(--mantine-color-text);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+
+  &::placeholder {
+    color: var(--mantine-color-placeholder);
+  }
+
+  &:focus,
+  &:focus-within {
+    border-color: var(--mantine-primary-color-filled);
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--mantine-primary-color-filled) 15%, transparent);
+  }
+
+  @media (min-width: 48em) {
+    font-size: 14px;
+  }
+}
+
+/* PasswordInput's `input` is a wrapper around the real <input>; padding lives on innerInput. */
+.passwordBox {
+  padding: 0;
+}
+
+.innerInput {
+  height: 100%;
+  padding-inline: 16px 48px;
+  font-size: inherit;
+
+  &::placeholder {
+    color: var(--mantine-color-placeholder);
+  }
+}
+
+.section {
+  width: 48px;
+}
+
+.visibilityToggle {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  color: var(--mantine-color-dimmed);
+
+  &:hover {
+    color: var(--mantine-color-text);
+    background: var(--mantine-color-default-hover);
+  }
+}
+
+.passwordField {
+  position: relative;
+}
+
+.forgotLink {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--mantine-color-text);
+
+  /* Widen the tap target to ~32px without moving the text. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -5px -6px;
+  }
+
+  &:focus-visible {
+    outline: none;
+    text-decoration: underline;
+  }
+}
+
+.fieldError {
+  font-size: 13px;
+  color: var(--mantine-color-error);
+}
+
+.formError {
+  font-size: 14px;
+  color: var(--mantine-color-error);
+}
+
+.submit {
+  height: 48px;
+  margin-top: 8px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 500;
+}
