@@ -18,6 +18,7 @@ import { EnableUnaccent1791610400000 } from '../src/database/migrations/17916104
 import { CreateWorkItems1791610500000 } from '../src/database/migrations/1791610500000-CreateWorkItems.js';
 import { CreateWorkItemStates1791610600000 } from '../src/database/migrations/1791610600000-CreateWorkItemStates.js';
 import { CreateWorkItemPriorities1791610700000 } from '../src/database/migrations/1791610700000-CreateWorkItemPriorities.js';
+import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migrations/1791610800000-AddHumanSponsoredAiAgents.js';
 
 /**
  * Migrations meet real data (CLAUDE.md §8 design pass): the newest migrations
@@ -247,6 +248,30 @@ describe('Migrations (e2e)', () => {
       stateId: prjState!.id,
     });
 
+    // Realistic child AI agent and agent_project_scopes rows (Change 0001, TC17)
+    const [childAgent] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+       VALUES ('!bot-unusable', 'mem.coder-1', NULL, 'Member Coder 1', true, true, true, $1)
+       RETURNING id`,
+      [memberContribId],
+    );
+    const [blockedAgent] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+       VALUES ('!bot-unusable', 'mem.reviewer-1', NULL, 'Member Reviewer 1', false, true, true, $1)
+       RETURNING id`,
+      [memberContribId],
+    );
+    await e2e.dataSource.query(
+      `INSERT INTO agent_project_scopes (workspace_id, project_id, agent_user_id, owner_user_id, scoped_role, is_enabled)
+       VALUES ($1, $2, $3, $4, 'contributor', true)`,
+      [ws.id, active!.id, childAgent!.id, memberContribId],
+    );
+    await e2e.dataSource.query(
+      `INSERT INTO agent_project_scopes (workspace_id, project_id, agent_user_id, owner_user_id, scoped_role, is_enabled, blocked_at, blocked_by_id)
+       VALUES ($1, $2, $3, $4, 'commenter', false, now(), $5)`,
+      [ws.id, active!.id, blockedAgent!.id, memberContribId, ownerId],
+    );
+
     // reference[i] = schema of a fresh database with the newest
     // ROUNDTRIP_COUNT - i migrations not yet applied.
     const reference = await referenceSchemas(ROUNDTRIP_COUNT);
@@ -268,6 +293,12 @@ describe('Migrations (e2e)', () => {
       await migrationsDs.runMigrations({ transaction: 'each' });
     }
     expect(await schemaSnapshot(migrationsDs)).toEqual(before);
+
+    // TC17: All 7 human users remain intact while child bot rows were cleaned on down()
+    const remainingHumans = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM users WHERE is_bot = false`,
+    );
+    expect(remainingHumans[0]!.count).toBe(7);
 
     // Verify backfill (B7): existing rows before up had joined_at = created_at
     const members = await migrationsDs.query<
@@ -1192,5 +1223,182 @@ describe('Migrations (e2e)', () => {
       { priority_id: string }[]
     >(`SELECT priority_id FROM work_items WHERE id = $1`, [deletedWi!.id]);
     expect(backfilledDeleted[0]!.priority_id).toBe(noneId);
+  });
+
+  it('AddHumanSponsoredAiAgents1791610800000: pre-checks, constraints, full FK indexes, and reversible round-trip (TC17)', async () => {
+    const migration = new AddHumanSponsoredAiAgents1791610800000();
+
+    const tableExistsRunner = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes("table_name = 'agent_project_scopes'")) {
+          return [{ '?column?': 1 }];
+        }
+        return [];
+      }),
+    };
+    await expect(
+      migration.up(
+        tableExistsRunner as unknown as import('typeorm').QueryRunner,
+      ),
+    ).rejects.toThrow('Cannot create agent_project_scopes: table already exists.');
+
+    const colExistsRunner = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes("column_name = 'owner_user_id'")) {
+          return [{ '?column?': 1 }];
+        }
+        return [];
+      }),
+    };
+    await expect(
+      migration.up(colExistsRunner as unknown as import('typeorm').QueryRunner),
+    ).rejects.toThrow('Cannot create users.owner_user_id: column already exists.');
+
+    const dupUsernameRunner = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT count(*)::int AS count FROM users WHERE is_bot = true')) {
+          return [{ count: 0 }];
+        }
+        if (sql.includes('GROUP BY lower(username)')) {
+          return [{ uname: 'binh.coder-1' }];
+        }
+        return [];
+      }),
+    };
+    await expect(
+      migration.up(
+        dupUsernameRunner as unknown as import('typeorm').QueryRunner,
+      ),
+    ).rejects.toThrow(
+      'Cannot create users_username_lower_key: duplicate case-insensitive usernames exist.',
+    );
+
+    await migrationsDs.runMigrations({ transaction: 'each' });
+
+    // Verify all FK columns on users and agent_project_scopes carry full (non-partial) indexes (PS4, L16)
+    const fkIndexes = await migrationsDs.query<
+      { indexname: string; indexdef: string }[]
+    >(`
+      SELECT indexname, indexdef
+      FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND indexname IN (
+          'users_owner_user_id_idx',
+          'users_username_lower_key',
+          'idx_aps_workspace_id',
+          'idx_aps_project_id',
+          'idx_aps_agent_user_id',
+          'idx_aps_owner_user_id',
+          'idx_aps_blocked_by_id'
+        )
+      ORDER BY indexname
+    `);
+    expect(fkIndexes).toHaveLength(7);
+    for (const idx of fkIndexes) {
+      expect(idx.indexdef.includes(' WHERE ')).toBe(false);
+    }
+
+    const ownerId = await createUser(e2e, 'mig-agent-owner@openplany.dev', {
+      is_superuser: true,
+    });
+
+    // Verify users_bot_owner_check enforces human vs bot owner_user_id invariant
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+           VALUES ('!bot-unusable', 'orphan.bot-1', NULL, 'Orphan Bot', true, true, true, NULL)`,
+        ),
+      ).rejects.toThrow(/users_bot_owner_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `UPDATE users SET owner_user_id = $1 WHERE id = $1`,
+          [ownerId],
+        ),
+      ).rejects.toThrow(/users_bot_owner_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // Verify case-insensitive username uniqueness on users_username_lower_key
+    const [botRow] = await migrationsDs.query<{ id: string }[]>(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+       VALUES ('!bot-unusable', 'binh.coder-1', NULL, 'Binh Coder 1', true, true, true, $1)
+       RETURNING id`,
+      [ownerId],
+    );
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+           VALUES ('!bot-unusable', 'Binh.Coder-1', NULL, 'Duplicate', true, true, true, $1)`,
+          [ownerId],
+        ),
+      ).rejects.toThrow(/users_username_lower_key/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // Seed workspace, project, work_item, and agent_project_scopes, then revert and re-apply AddHumanSponsoredAiAgents
+    const wsCreated = await request(e2e.app.getHttpServer())
+      .post('/api/workspaces')
+      .set('Cookie', await signInCookie(e2e, 'mig-agent-owner@openplany.dev'))
+      .set('Origin', DEFAULT_E2E_ORIGIN)
+      .send({
+        name: 'Mig Agent WS',
+        slug: 'mig-agent-ws',
+        organizationSize: '2-10',
+      })
+      .expect(201);
+    const wsId = wsCreated.body.id as string;
+    const [proj] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO projects (workspace_id, name, identifier, icon_name, icon_color, cover_key, timezone)
+       VALUES ($1, 'Agent Proj', 'AGP', 'square-check', '#868E96', 'cover-01', 'UTC') RETURNING id`,
+      [wsId],
+    );
+    await insertWorkItem(e2e.dataSource, {
+      workspaceId: wsId,
+      projectId: proj!.id,
+      number: 1,
+      title: 'Human work item survives agent migration revert',
+      createdById: ownerId,
+    });
+    await migrationsDs.query(
+      `INSERT INTO agent_project_scopes (workspace_id, project_id, agent_user_id, owner_user_id, scoped_role, is_enabled)
+       VALUES ($1, $2, $3, $4, 'contributor', true)`,
+      [wsId, proj!.id, botRow!.id, ownerId],
+    );
+
+    await undoUntil(migrationsDs, 'AddHumanSponsoredAiAgents');
+
+    const droppedScopes = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.tables WHERE table_name = 'agent_project_scopes'`,
+    );
+    expect(droppedScopes).toHaveLength(0);
+    const droppedOwnerCol = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'owner_user_id'`,
+    );
+    expect(droppedOwnerCol).toHaveLength(0);
+
+    await migrationsDs.runMigrations({ transaction: 'each' });
+
+    const humanStillExists = await migrationsDs.query<{ id: string }[]>(
+      `SELECT id FROM users WHERE id = $1 AND is_bot = false`,
+      [ownerId],
+    );
+    expect(humanStillExists).toHaveLength(1);
+    const workItemStillExists = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM work_items WHERE project_id = $1`,
+      [proj!.id],
+    );
+    expect(workItemStillExists[0]!.count).toBe(1);
   });
 });
