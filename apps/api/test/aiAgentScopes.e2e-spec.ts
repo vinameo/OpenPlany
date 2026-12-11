@@ -254,6 +254,84 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
       .expect(201);
     const agentId = agentRes.body.id as string;
 
+    const agentViewer = {
+      workspaceId: seed.workspaceId,
+      userId: ownerId,
+      workspaceRole: 'member' as const,
+      agentUserId: agentId,
+    };
+
+    // R1.1 (agentScopedRole < ownerEffectiveRole): Owner is Contributor on OPS, scopes agent down to Commenter
+    await http()
+      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .set('Cookie', ownerCookie)
+      .set('Origin', ORIGIN)
+      .send({ scopedRole: 'commenter' })
+      .expect(200);
+
+    const clampedWsList = await resolver.forWorkspace(agentViewer);
+    expect(clampedWsList.projects.map((p) => p.project.identifier)).toEqual([
+      'OPS',
+    ]);
+    expect(clampedWsList.projects[0]!.access.role).toBe('commenter');
+    expect(clampedWsList.projects[0]!.access.permissions).toContain(
+      'project.comments.create',
+    );
+    expect(clampedWsList.projects[0]!.access.permissions).not.toContain(
+      'project.workitems.create',
+    );
+    expect(clampedWsList.projects[0]!.access.permissions).not.toContain(
+      'project.members.manage',
+    );
+
+    const clampedForProject = await resolver.forProject({
+      ...agentViewer,
+      projectId: seed.projectId,
+    });
+    expect(clampedForProject).not.toBeNull();
+    expect(clampedForProject!.access.role).toBe('commenter');
+    expect(clampedForProject!.access.permissions).not.toContain(
+      'project.workitems.create',
+    );
+    expect(clampedForProject!.access.permissions).not.toContain(
+      'project.members.manage',
+    );
+
+    const clampedForIdentifier = await resolver.forIdentifier({
+      ...agentViewer,
+      identifier: 'OPS',
+    });
+    expect(clampedForIdentifier.kind).toBe('accessible');
+    if (clampedForIdentifier.kind === 'accessible') {
+      expect(clampedForIdentifier.project.access.role).toBe('commenter');
+      expect(clampedForIdentifier.project.access.permissions).not.toContain(
+        'project.workitems.create',
+      );
+      expect(clampedForIdentifier.project.access.permissions).not.toContain(
+        'project.members.manage',
+      );
+    }
+
+    await e2e.dataSource.transaction(async (manager) => {
+      const clampedLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(clampedLock.kind).toBe('ok');
+      if (clampedLock.kind === 'ok') {
+        expect(clampedLock.access.role).toBe('commenter');
+        expect(clampedLock.access.permissions).not.toContain(
+          'project.workitems.create',
+        );
+        expect(clampedLock.access.permissions).not.toContain(
+          'project.members.manage',
+        );
+      }
+    });
+
     // Enable agent ONLY on OPS (scopedRole: 'contributor'), NOT on SEC
     await http()
       .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
@@ -261,13 +339,6 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'contributor' })
       .expect(200);
-
-    const agentViewer = {
-      workspaceId: seed.workspaceId,
-      userId: ownerId,
-      workspaceRole: 'member' as const,
-      agentUserId: agentId,
-    };
 
     // SEC is forbidden across all ProjectAccessResolver methods & lockProjectForActor
     const wsList = await resolver.forWorkspace(agentViewer);
@@ -297,6 +368,122 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
       });
       expect(secLocked).toEqual({ kind: 'forbidden' });
     });
+
+    // R1.2(a): Project Admin blocks enabled scope via POST .../block -> denied across resolver & lockProjectForActor
+    await http()
+      .post(
+        `/api/workspaces/${seed.workspaceSlug}/projects/OPS/ai-agents/${agentId}/block`,
+      )
+      .set('Cookie', seed.adminCookie)
+      .set('Origin', ORIGIN)
+      .expect(200);
+
+    expect(await resolver.forWorkspace(agentViewer)).toEqual({
+      projects: [],
+      total: 0,
+    });
+    expect(
+      await resolver.forProject({ ...agentViewer, projectId: seed.projectId }),
+    ).toBeNull();
+    expect(
+      await resolver.forIdentifier({ ...agentViewer, identifier: 'OPS' }),
+    ).toEqual({ kind: 'forbidden', projectId: seed.projectId });
+    expect(
+      await resolver.filterAccessible(agentViewer, [seed.projectId]),
+    ).toEqual(new Set());
+    await e2e.dataSource.transaction(async (manager) => {
+      const blockedLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(blockedLock).toEqual({ kind: 'forbidden' });
+    });
+
+    // Unblock restores access
+    await http()
+      .delete(
+        `/api/workspaces/${seed.workspaceSlug}/projects/OPS/ai-agents/${agentId}/block`,
+      )
+      .set('Cookie', seed.adminCookie)
+      .set('Origin', ORIGIN)
+      .expect(200);
+
+    // R1.2(b): Owner disables scope (isEnabled = false while blockedAt === null) -> denied across resolver & lockProjectForActor
+    await http()
+      .delete(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
+      .set('Cookie', ownerCookie)
+      .set('Origin', ORIGIN)
+      .expect(200);
+
+    expect(await resolver.forWorkspace(agentViewer)).toEqual({
+      projects: [],
+      total: 0,
+    });
+    expect(
+      await resolver.forProject({ ...agentViewer, projectId: seed.projectId }),
+    ).toBeNull();
+    expect(
+      await resolver.forIdentifier({ ...agentViewer, identifier: 'OPS' }),
+    ).toEqual({ kind: 'forbidden', projectId: seed.projectId });
+    expect(
+      await resolver.filterAccessible(agentViewer, [seed.projectId]),
+    ).toEqual(new Set());
+    await e2e.dataSource.transaction(async (manager) => {
+      const disabledLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(disabledLock).toEqual({ kind: 'forbidden' });
+    });
+
+    // Re-enable as Contributor on OPS
+    await http()
+      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .set('Cookie', ownerCookie)
+      .set('Origin', ORIGIN)
+      .send({ scopedRole: 'contributor' })
+      .expect(200);
+
+    // R1.2(c): Deactivating human sponsor (owner.isActive = false while agent.isActive = true) immediately denies access
+    await e2e.dataSource.query(
+      `UPDATE users SET is_active = false WHERE id = $1`,
+      [ownerId],
+    );
+    expect(await resolver.forWorkspace(agentViewer)).toEqual({
+      projects: [],
+      total: 0,
+    });
+    expect(
+      await resolver.forProject({ ...agentViewer, projectId: seed.projectId }),
+    ).toBeNull();
+    expect(
+      await resolver.forIdentifier({ ...agentViewer, identifier: 'OPS' }),
+    ).toEqual({ kind: 'forbidden', projectId: seed.projectId });
+    expect(
+      await resolver.filterAccessible(agentViewer, [seed.projectId]),
+    ).toEqual(new Set());
+    await e2e.dataSource.transaction(async (manager) => {
+      const inactiveOwnerLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(inactiveOwnerLock).toEqual({ kind: 'actor_inactive' });
+    });
+    await e2e.dataSource.query(
+      `UPDATE users SET is_active = true WHERE id = $1`,
+      [ownerId],
+    );
 
     // Demote owner's effective role on OPS to Viewer (via workspace Guest role clamp) -> clamps immediately to Viewer
     await e2e.dataSource.query(

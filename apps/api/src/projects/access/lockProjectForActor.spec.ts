@@ -1,5 +1,5 @@
 import type { ProjectAccess } from '@repo/contracts';
-import type { EntityManager } from 'typeorm';
+import { IsNull, type EntityManager } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeProjectAccessResolver } from '../../../test/fakes/projectsFakes.js';
 import { AgentProjectScope } from '../../aiAgents/entities/agentProjectScope.entity.js';
@@ -293,6 +293,27 @@ describe('lockProjectForActor', () => {
       workspaceRole: 'member',
       assignedRole: 'contributor',
       agentScopedRole: 'commenter',
+    });
+    expect(findOne).toHaveBeenCalledWith(User, {
+      where: {
+        isActive: true,
+        maskedAt: IsNull(),
+        id: 'agent-1',
+        ownerUserId: 'user-1',
+        isBot: true,
+      },
+      lock: { mode: 'pessimistic_read' },
+    });
+    expect(findOne).toHaveBeenCalledWith(AgentProjectScope, {
+      where: {
+        workspaceId: 'ws-1',
+        projectId: 'proj-1',
+        agentUserId: 'agent-1',
+        ownerUserId: 'user-1',
+        isEnabled: true,
+        blockedAt: IsNull(),
+      },
+      lock: { mode: 'pessimistic_read' },
     });
   });
 
