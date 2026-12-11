@@ -1140,4 +1140,136 @@ describe('Adversarial inputs (e2e)', () => {
       },
     );
   });
+
+  it('TC28: POST /users/me/ai-agents', async () => {
+    const cookieFor = rotatingCookie(() => newUser());
+    let handleSeq = 0;
+    const valid = {
+      handle: 'adv.coder-1',
+      displayName: 'Adversarial Agent',
+    };
+    await expectNoServerErrors(adversarialBodies(valid), async (body, i) => {
+      const payload =
+        typeof body === 'object' &&
+        body !== null &&
+        !Array.isArray(body) &&
+        (body as Record<string, unknown>).handle === 'adv.coder-1'
+          ? {
+              ...(body as Record<string, unknown>),
+              handle: `adv.coder-${++handleSeq}`,
+            }
+          : body;
+      return http()
+        .post('/api/users/me/ai-agents')
+        .set('Cookie', await cookieFor(i))
+        .set('Origin', ORIGIN)
+        .send(payload as object);
+    });
+  });
+
+  it('TC28: PATCH /users/me/ai-agents/:agentId', async () => {
+    const cookieFor = rotatingCookie(async () => {
+      const owner = await newUser();
+      const created = await http()
+        .post('/api/users/me/ai-agents')
+        .set('Cookie', owner.cookie)
+        .set('Origin', ORIGIN)
+        .send({
+          handle: `patch-${userSeq}.coder-1`,
+          displayName: 'Initial Name',
+        })
+        .expect(201);
+      return {
+        cookie: `${owner.cookie}::${created.body.id as string}`,
+      };
+    });
+
+    const valid = {
+      displayName: 'Updated Agent',
+      isActive: true,
+    };
+
+    await expectNoServerErrors(adversarialBodies(valid), async (body, i) => {
+      const [cookie, agentId] = (await cookieFor(i)).split('::');
+      return http()
+        .patch(`/api/users/me/ai-agents/${agentId}`)
+        .set('Cookie', cookie!)
+        .set('Origin', ORIGIN)
+        .send(body as object);
+    });
+  });
+
+  it('TC28: PUT /users/me/ai-agents/:agentId/project-scopes/:projectId', async () => {
+    const ws = await seedWorkspace();
+    const admin = await newWorkspaceAdmin(ws.id);
+    const projRes = await http()
+      .post(`/api/workspaces/${ws.slug}/projects`)
+      .set('Cookie', admin.cookie)
+      .set('Origin', ORIGIN)
+      .send({
+        name: 'Scope Adv',
+        identifier: 'SCA',
+        description: 'Scope Adv',
+        icon: { name: DEFAULT_PROJECT_ICON, color: DEFAULT_PROJECT_ICON_COLOR },
+        coverKey: DEFAULT_PROJECT_COVER,
+      })
+      .expect(201);
+    const projectId = projRes.body.project.id as string;
+
+    const cookieFor = rotatingCookie(async () => {
+      const owner = await newWorkspaceAdmin(ws.id);
+      const created = await http()
+        .post('/api/users/me/ai-agents')
+        .set('Cookie', owner.cookie)
+        .set('Origin', ORIGIN)
+        .send({
+          handle: `scope-${userSeq}.coder-1`,
+          displayName: 'Scope Agent',
+        })
+        .expect(201);
+      return {
+        cookie: `${owner.cookie}::${created.body.id as string}`,
+      };
+    });
+
+    const valid = {
+      scopedRole: 'contributor',
+    };
+
+    await expectNoServerErrors(adversarialBodies(valid), async (body, i) => {
+      const [cookie, agentId] = (await cookieFor(i)).split('::');
+      return http()
+        .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${projectId}`)
+        .set('Cookie', cookie!)
+        .set('Origin', ORIGIN)
+        .send(body as object);
+    });
+  });
+
+  it('TC28: PATCH /admin/ai-agents/:agentId/status', async () => {
+    const sponsor = await newUser();
+    const createdAgent = await http()
+      .post('/api/users/me/ai-agents')
+      .set('Cookie', sponsor.cookie)
+      .set('Origin', ORIGIN)
+      .send({
+        handle: 'adminadv.coder-1',
+        displayName: 'Admin Adv Agent',
+      })
+      .expect(201);
+    const agentId = createdAgent.body.id as string;
+
+    const cookieFor = rotatingCookie(() => newUser({ instanceAdmin: true }));
+    const valid = {
+      isActive: false,
+    };
+
+    await expectNoServerErrors(adversarialBodies(valid), async (body, i) =>
+      http()
+        .patch(`/api/admin/ai-agents/${agentId}/status`)
+        .set('Cookie', await cookieFor(i))
+        .set('Origin', ORIGIN)
+        .send(body as object),
+    );
+  });
 });

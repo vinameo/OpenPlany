@@ -16,6 +16,7 @@ import { ProjectAccessModule } from './access/projectAccess.module.js';
 import { Project } from './entities/project.entity.js';
 import { ProjectMember } from './entities/projectMember.entity.js';
 import { ProjectMemberRoleHistory } from './entities/projectMemberRoleHistory.entity.js';
+import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity.js';
 import { LoggingProjectEvents } from './events/loggingProjectEvents.js';
 import { ProjectEvents } from './events/projectEvents.js';
 import { ProjectsController } from './projects.controller.js';
@@ -47,6 +48,7 @@ import { RolesModule } from '../roles/roles.module.js';
       WorkspaceMember,
       User,
       RolePermission,
+      AgentProjectScope,
     ]),
   ],
   controllers: [ProjectsController, ProjectMembersController],

@@ -39,6 +39,8 @@ export function KeyIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export { BotIcon } from "../workspaces/icons";
+
 export function SignOutIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg

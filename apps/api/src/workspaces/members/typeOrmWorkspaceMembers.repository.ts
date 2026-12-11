@@ -4,6 +4,7 @@ import {
   escapeLikePattern,
   parseWorkspacePermissions,
   checkWorkspaceRoleChange,
+  hasImplicitProjectAccess,
   mayRemoveAssignedProjectAdmin,
   planWorkspaceRoleChange,
   resolveAppliedProjectRole,
@@ -27,6 +28,7 @@ import {
 import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.js';
 import { Project } from '../../projects/entities/project.entity.js';
 import { ProjectMember } from '../../projects/entities/projectMember.entity.js';
+import { revokeAgentScopesForOwner } from '../../aiAgents/revokeAgentScopes.js';
 import {
   ACTIVE_PROJECT,
   assignedProjectAdmins,
@@ -442,6 +444,13 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
         let liveChangedCount = 0;
         const liveSet = new Set(live.map((p) => p.id));
 
+        if (plan.effect === 'lose_implicit') {
+          await revokeAgentScopesForOwner(manager, {
+            workspaceId,
+            ownerUserId: targetUserId,
+          });
+        }
+
         if (applied.role === null) {
           if (all.length > 0) {
             await manager.update(
@@ -449,6 +458,13 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
               { id: In(all.map((p) => p.id)) },
               { isActive: false, updatedAt: now },
             );
+            if (!hasImplicitProjectAccess(policies[toRole])) {
+              await revokeAgentScopesForOwner(manager, {
+                workspaceId,
+                ownerUserId: targetUserId,
+                projectIds: all.map((p) => p.projectId),
+              });
+            }
           }
           const liveChanged = all.filter((p) => liveSet.has(p.id));
           liveChangedCount = liveChanged.length;
