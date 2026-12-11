@@ -34,6 +34,7 @@ import {
 import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.js';
 import { Workspace } from '../../workspaces/entities/workspace.entity.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
+import { countEnabledProjectsForAgents } from '../countEnabledAgentProjects.js';
 import { AgentProjectScope } from '../entities/agentProjectScope.entity.js';
 import {
   AiAgentsRepository,
@@ -64,32 +65,6 @@ function toMyAiAgentResponse(
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-async function countEnabledProjectsForAgents(
-  manager: EntityManager,
-  ownerUserId: string,
-  agentIds: readonly string[],
-): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  if (agentIds.length === 0) return counts;
-
-  const activeScopes = await manager
-    .createQueryBuilder(AgentProjectScope, 's')
-    .innerJoin(Project, 'p', 'p.id = s.projectId AND p.deletedAt IS NULL')
-    .innerJoin(Workspace, 'w', 'w.id = s.workspaceId AND w.deletedAt IS NULL')
-    .where({
-      ownerUserId,
-      agentUserId: In([...agentIds]),
-      isEnabled: true,
-      blockedAt: IsNull(),
-    })
-    .getMany();
-
-  for (const scope of activeScopes) {
-    counts.set(scope.agentUserId, (counts.get(scope.agentUserId) ?? 0) + 1);
-  }
-  return counts;
 }
 
 async function buildProjectAiAgentItems(
@@ -223,8 +198,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
 
     const counts = await countEnabledProjectsForAgents(
       this.dataSource.manager,
-      ownerUserId,
-      agents.map((a) => a.id),
+      {
+        ownerUserId,
+        agentIds: agents.map((a) => a.id),
+      },
     );
 
     return {
@@ -385,11 +362,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
         agent.isActive = nextIsActive;
         agent.updatedAt = params.now;
 
-        const counts = await countEnabledProjectsForAgents(
-          manager,
-          params.ownerUserId,
-          [agent.id],
-        );
+        const counts = await countEnabledProjectsForAgents(manager, {
+          ownerUserId: params.ownerUserId,
+          agentIds: [agent.id],
+        });
 
         return {
           kind: 'updated',

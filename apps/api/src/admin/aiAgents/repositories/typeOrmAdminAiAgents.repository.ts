@@ -1,12 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import {
-  Brackets,
-  type DataSource,
-  type EntityManager,
-  In,
-  IsNull,
-} from 'typeorm';
+import { Brackets, type DataSource, In, IsNull } from 'typeorm';
 import {
   ADMIN_USERS_PAGE_SIZE,
   adminUserSearchTerms,
@@ -14,41 +8,15 @@ import {
   type AdminAiAgentListResponse,
   type AdminAiAgentResponse,
 } from '@repo/contracts';
-import { AgentProjectScope } from '../../../aiAgents/entities/agentProjectScope.entity.js';
+import { countEnabledProjectsForAgents } from '../../../aiAgents/countEnabledAgentProjects.js';
 import { User } from '../../../auth/entities/user.entity.js';
 import { containsIgnoringCaseAndAccentsSql } from '../../../database/findOperators.js';
 import { runTransactionWithRetry } from '../../../database/transactionRetry.js';
-import { Project } from '../../../projects/entities/project.entity.js';
-import { Workspace } from '../../../workspaces/entities/workspace.entity.js';
 import { isActiveInstanceAdmin } from '../../repositories/adminUsersRepository.js';
 import {
   AdminAiAgentsRepository,
   type UpdateAdminAiAgentStatusOutcome,
 } from './adminAiAgents.repository.js';
-
-async function countEnabledProjectsByAgentId(
-  manager: EntityManager,
-  agentIds: readonly string[],
-): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  if (agentIds.length === 0) return counts;
-
-  const activeScopes = await manager
-    .createQueryBuilder(AgentProjectScope, 's')
-    .innerJoin(Project, 'p', 'p.id = s.projectId AND p.deletedAt IS NULL')
-    .innerJoin(Workspace, 'w', 'w.id = s.workspaceId AND w.deletedAt IS NULL')
-    .where({
-      agentUserId: In([...agentIds]),
-      isEnabled: true,
-      blockedAt: IsNull(),
-    })
-    .getMany();
-
-  for (const scope of activeScopes) {
-    counts.set(scope.agentUserId, (counts.get(scope.agentUserId) ?? 0) + 1);
-  }
-  return counts;
-}
 
 function toAdminAiAgentResponse(
   agent: User,
@@ -143,10 +111,9 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
       ),
     );
     const owners = await manager.find(User, { where: { id: In(ownerIds) } });
-    const counts = await countEnabledProjectsByAgentId(
-      manager,
-      agents.map((a) => a.id),
-    );
+    const counts = await countEnabledProjectsForAgents(manager, {
+      agentIds: agents.map((a) => a.id),
+    });
     const ownerById = new Map(owners.map((o) => [o.id, o]));
 
     const items: AdminAiAgentResponse[] = [];
@@ -216,7 +183,9 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
           return { kind: 'agent_not_found' };
         }
 
-        const counts = await countEnabledProjectsByAgentId(manager, [agent.id]);
+        const counts = await countEnabledProjectsForAgents(manager, {
+          agentIds: [agent.id],
+        });
         return {
           kind: 'ok',
           agent: toAdminAiAgentResponse(
