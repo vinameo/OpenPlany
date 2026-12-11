@@ -24,6 +24,7 @@ import {
   useProjectAiAgentsQuery,
   useSetProjectAiAgentBlockMutation,
 } from "./api/aiAgentQueries";
+import classes from "./PersonalAiAgentsPage.module.css";
 
 function renderProjectAgentStatusBadge(
   item: ProjectAiAgentItemResponse,
@@ -154,7 +155,7 @@ export function ProjectAiAgentsSettingsPage() {
               </Stack>
             </Paper>
           ) : (
-            <Paper withBorder radius="md" style={{ overflowX: "auto" }}>
+            <Paper withBorder radius="md" className={classes.tableWrapper}>
               <Table
                 verticalSpacing="sm"
                 horizontalSpacing="md"

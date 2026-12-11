@@ -252,6 +252,7 @@ function OwnedAgentCard({ agent, selected, onSelect }: OwnedAgentCardProps) {
         <Group justify="space-between" align="center" wrap="wrap">
           <UnstyledButton
             onClick={onSelect}
+            aria-pressed={selected}
             className={classes.agentSelectButton}
           >
             <Group gap="xs" wrap="wrap">
@@ -317,7 +318,7 @@ function OwnedAgentCard({ agent, selected, onSelect }: OwnedAgentCardProps) {
             <Group align="flex-start" mt="xs" wrap="wrap">
               <TextInput
                 size="xs"
-                style={{ flex: 1, minWidth: 220 }}
+                className={classes.editNameInput}
                 label={t("aiAgent:personal.displayNameLabel")}
                 value={draftName}
                 onChange={(event) => {
@@ -444,7 +445,12 @@ export function PersonalAiAgentsPage() {
           </Stack>
         )}
 
-        {selectedAgent && <AgentProjectScopesPanel agent={selectedAgent} />}
+        {selectedAgent && (
+          <AgentProjectScopesPanel
+            key={selectedAgent.id}
+            agent={selectedAgent}
+          />
+        )}
       </div>
     </AdminPageLayout>
   );

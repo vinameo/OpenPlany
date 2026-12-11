@@ -56,3 +56,12 @@
 .roleSelect {
   min-width: 160px;
 }
+
+.editNameInput {
+  flex: 1;
+  min-width: 220px;
+}
+
+.tableWrapper {
+  overflow-x: auto;
+}

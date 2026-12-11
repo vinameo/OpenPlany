@@ -364,4 +364,133 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       await screen.findByText("You've reached the limit of 20 AI agents."),
     ).toBeInTheDocument();
   });
+
+  it("R1.3, R1.4, R1.6: resets transient scope error & draft role when switching agents (with aria-pressed) and surfaces server VALIDATION_ERROR field messages", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+
+    const agentOne: MyAiAgentResponse = {
+      id: "agent-1",
+      handle: "binh.coder-1",
+      displayName: "Binh Coder 1",
+      isActive: true,
+      enabledProjectCount: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    };
+    const agentTwo: MyAiAgentResponse = {
+      id: "agent-2",
+      handle: "binh.reviewer-2",
+      displayName: "Binh Reviewer 2",
+      isActive: true,
+      enabledProjectCount: 0,
+      createdAt: "2026-12-10T00:01:00.000Z",
+      updatedAt: "2026-12-10T00:01:00.000Z",
+    };
+
+    const unenabledScope: AgentProjectScopeItemResponse = {
+      projectId: "proj-ops",
+      projectIdentifier: "OPS",
+      projectName: "Operations Hub",
+      workspaceId: "ws-1",
+      workspaceSlug: "acme",
+      workspaceName: "Acme Workspace",
+      ownerEffectiveRole: "contributor",
+      isEnabled: false,
+      scopedRole: null,
+      effectiveRole: null,
+      blockedAt: null,
+    };
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [workspaceMock],
+          lastWorkspaceSlug: workspaceMock.slug,
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agentOne, agentTwo], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: [unenabledScope] }),
+      "GET /api/users/me/ai-agents/agent-2/project-scopes": () =>
+        jsonResponse(200, { items: [unenabledScope] }),
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": () =>
+        apiError(
+          422,
+          "AGENT_SCOPE_EXCEEDS_OWNER_ROLE",
+          "ignored raw backend string",
+        ),
+      "POST /api/users/me/ai-agents": () =>
+        apiError(400, "VALIDATION_ERROR", "Validation failed", {
+          fields: {
+            displayName: "Server-localized displayName length error",
+          },
+        }),
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+
+    const agentOneBtn = await screen.findByRole("button", {
+      name: /@binh\.coder-1/i,
+    });
+    const agentTwoBtn = screen.getByRole("button", {
+      name: /@binh\.reviewer-2/i,
+    });
+
+    // R1.6: aria-pressed reflects active selection
+    expect(agentOneBtn).toHaveAttribute("aria-pressed", "true");
+    expect(agentTwoBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Pick draft role "viewer" and trigger a scope error on agent-1
+    const roleSelect = await screen.findByLabelText("Agent role in OPS");
+    expect(roleSelect).toHaveValue("contributor");
+    await user.selectOptions(roleSelect, "viewer");
+    expect(roleSelect).toHaveValue("viewer");
+
+    const toggleOne = screen.getByRole("switch", {
+      name: "Allow @binh.coder-1 in OPS",
+    });
+    await user.click(toggleOne);
+
+    expect(
+      await screen.findByText(
+        "You can't grant an AI agent a higher role than your own project role.",
+      ),
+    ).toBeInTheDocument();
+
+    // R1.3: Switching to agent-2 remounts AgentProjectScopesPanel via key={selectedAgent.id}, clearing draftRole and scopeError
+    await user.click(agentTwoBtn);
+    expect(agentOneBtn).toHaveAttribute("aria-pressed", "false");
+    expect(agentTwoBtn).toHaveAttribute("aria-pressed", "true");
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Project access for @binh.reviewer-2",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "You can't grant an AI agent a higher role than your own project role.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Agent role in OPS")).toHaveValue(
+      "contributor",
+    );
+
+    // R1.4: VALIDATION_ERROR surfaces server-localized err.fields.displayName message
+    await user.type(screen.getByLabelText("Handle"), "triage-3");
+    await user.type(screen.getByLabelText("Display name"), "Valid Local Name");
+    await user.click(screen.getByRole("button", { name: "Create AI agent" }));
+
+    expect(
+      await screen.findByText("Server-localized displayName length error"),
+    ).toBeInTheDocument();
+  });
 });

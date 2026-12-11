@@ -13,7 +13,7 @@ export interface MappedAiAgentError {
 }
 
 /**
- * Maps API errors exclusively on `err.code` (PS5, L18) — never `err.message`.
+ * Maps API errors exclusively on `err.code` (PS3, PS5, L18) — never `err.message` or bare HTTP status codes.
  */
 export function mapAiAgentMutationError(
   err: unknown,
@@ -53,40 +53,38 @@ export function mapAiAgentMutationError(
           field: null,
           message: t("aiAgent:errors.blockedByProjectAdmin"),
         };
-      case "BOT_CANNOT_MANAGE_AGENTS":
-        return {
-          field: null,
-          message: t("aiAgent:errors.botCannotManageAgents"),
-        };
       case "TOO_MANY_ATTEMPTS":
         return {
           field: null,
           message: t("aiAgent:errors.tooManyWrites"),
         };
-      case "VALIDATION_ERROR":
-        if (err.fields.handle) {
+      case "VALIDATION_ERROR": {
+        const handleMsg = err.fields.handle?.trim();
+        if (handleMsg !== undefined) {
           return {
             field: "handle",
-            message: t("aiAgent:errors.handleInvalid"),
+            message:
+              handleMsg.length > 0
+                ? handleMsg
+                : t("aiAgent:errors.handleInvalid"),
           };
         }
-        if (err.fields.displayName) {
+        const displayNameMsg = err.fields.displayName?.trim();
+        if (displayNameMsg !== undefined) {
           return {
             field: "displayName",
-            message: t("aiAgent:errors.displayNameHiddenChars"),
+            message:
+              displayNameMsg.length > 0
+                ? displayNameMsg
+                : t("aiAgent:errors.displayNameHiddenChars"),
           };
         }
         return {
           field: null,
           message: t("aiAgent:errors.genericSave"),
         };
+      }
       default:
-        if (err.status === 429) {
-          return {
-            field: null,
-            message: t("aiAgent:errors.tooManyWrites"),
-          };
-        }
         return {
           field: null,
           message: t("aiAgent:errors.genericSave"),
