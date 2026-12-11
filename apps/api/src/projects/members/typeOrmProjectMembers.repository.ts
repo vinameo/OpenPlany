@@ -33,6 +33,7 @@ import { ProjectAccessResolver } from '../access/projectAccessResolver.js';
 import { Project } from '../entities/project.entity.js';
 import { ProjectMember } from '../entities/projectMember.entity.js';
 import { ProjectMemberRoleHistory } from '../entities/projectMemberRoleHistory.entity.js';
+import { revokeAgentScopesForOwner } from '../../aiAgents/revokeAgentScopes.js';
 import { recordProjectRoleChanges } from '../repositories/projectRoleHistory.js';
 import {
   ACTIVE_PROJECT,
@@ -450,6 +451,13 @@ async function addMembersOnce(
       },
       { role, isActive: true, joinedAt: now, updatedAt: now },
     );
+  }
+  for (const member of reactivated) {
+    await revokeAgentScopesForOwner(manager, {
+      workspaceId,
+      projectIds: [projectId],
+      ownerUserId: member.userId,
+    });
   }
 
   // 8. History

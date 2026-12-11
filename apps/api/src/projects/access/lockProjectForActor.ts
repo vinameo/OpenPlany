@@ -1,5 +1,6 @@
-import type { EntityManager } from 'typeorm';
+import { IsNull, type EntityManager } from 'typeorm';
 import type { ProjectAccess } from '@repo/contracts';
+import { AgentProjectScope } from '../../aiAgents/entities/agentProjectScope.entity.js';
 import { User } from '../../auth/entities/user.entity.js';
 import { ACTIVE_USER } from '../../auth/repositories/usersRepository.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
@@ -16,6 +17,7 @@ export interface LockProjectForActorOptions {
   projectId: string;
   actorId: string;
   projectLock: ProjectLockMode;
+  agentUserId?: string;
 }
 
 export type LockProjectForActorResult =
@@ -29,7 +31,7 @@ export async function lockProjectForActor(
   resolver: ProjectAccessResolver,
   options: LockProjectForActorOptions,
 ): Promise<LockProjectForActorResult> {
-  const { workspaceId, projectId, actorId, projectLock } = options;
+  const { workspaceId, projectId, actorId, projectLock, agentUserId } = options;
 
   // Bước 1: Khoá dòng project
   const project = await manager.findOne(Project, {
@@ -78,6 +80,51 @@ export async function lockProjectForActor(
   });
   if (actor === null) {
     return { kind: 'actor_inactive' };
+  }
+
+  if (agentUserId !== undefined) {
+    if (actor.isBot) {
+      return { kind: 'forbidden' };
+    }
+
+    const agent = await manager.findOne(User, {
+      where: {
+        ...ACTIVE_USER,
+        id: agentUserId,
+        ownerUserId: actorId,
+        isBot: true,
+      },
+      lock: { mode: 'pessimistic_read' },
+    });
+    if (agent === null) {
+      return { kind: 'actor_inactive' };
+    }
+
+    const agentScope = await manager.findOne(AgentProjectScope, {
+      where: {
+        workspaceId,
+        projectId,
+        agentUserId,
+        ownerUserId: actorId,
+        isEnabled: true,
+        blockedAt: IsNull(),
+      },
+      lock: { mode: 'pessimistic_read' },
+    });
+    if (agentScope === null) {
+      return { kind: 'forbidden' };
+    }
+
+    const access = await resolver.forMembership(manager, {
+      workspaceRole: workspaceMember.role,
+      assignedRole: projectMember?.role ?? null,
+      agentScopedRole: agentScope.scopedRole,
+    });
+    if (access === null) {
+      return { kind: 'forbidden' };
+    }
+
+    return { kind: 'ok', project, access };
   }
 
   // Bước 5: Quyết quyền bằng forMembership

@@ -1,4 +1,10 @@
-import type { MyAiAgentResponse } from '@repo/contracts';
+import type {
+  AgentProjectScopeItemResponse,
+  MyAiAgentResponse,
+  ProjectRole,
+  WorkspaceRole,
+} from '@repo/contracts';
+import type { ProjectAccessResolver } from '../../projects/access/projectAccessResolver.js';
 
 export type CreateOwnedAiAgentOutcome =
   | { kind: 'created'; agent: MyAiAgentResponse }
@@ -18,6 +24,48 @@ export type ListOwnedAiAgentsOutcome =
   | { kind: 'owner_inactive' }
   | { kind: 'owner_is_bot' };
 
+export interface OwnerWorkspaceMembershipRow {
+  workspaceId: string;
+  workspaceSlug: string;
+  workspaceName: string;
+  workspaceRole: WorkspaceRole;
+}
+
+export interface StoredAgentScopeRow {
+  projectId: string;
+  scopedRole: ProjectRole;
+  isEnabled: boolean;
+  blockedAt: Date | null;
+}
+
+export type LoadOwnedAgentScopeContextOutcome =
+  | {
+      kind: 'ok';
+      workspaces: OwnerWorkspaceMembershipRow[];
+      scopesByProjectId: ReadonlyMap<string, StoredAgentScopeRow>;
+    }
+  | { kind: 'owner_inactive' }
+  | { kind: 'owner_is_bot' }
+  | { kind: 'agent_not_found' };
+
+export type UpsertOwnedAgentProjectScopeOutcome =
+  | { kind: 'ok'; item: AgentProjectScopeItemResponse }
+  | { kind: 'owner_inactive' }
+  | { kind: 'owner_is_bot' }
+  | { kind: 'agent_not_found' }
+  | { kind: 'project_not_found' }
+  | { kind: 'project_forbidden' }
+  | { kind: 'blocked_by_admin' }
+  | { kind: 'exceeds_owner_role'; ownerEffectiveRole: ProjectRole };
+
+export type DisableOwnedAgentProjectScopeOutcome =
+  | { kind: 'ok'; item: AgentProjectScopeItemResponse }
+  | { kind: 'owner_inactive' }
+  | { kind: 'owner_is_bot' }
+  | { kind: 'agent_not_found' }
+  | { kind: 'project_not_found' }
+  | { kind: 'project_forbidden' };
+
 export abstract class AiAgentsRepository {
   abstract listOwnedAgents(ownerUserId: string): Promise<ListOwnedAiAgentsOutcome>;
 
@@ -35,4 +83,26 @@ export abstract class AiAgentsRepository {
     isActive?: boolean;
     now: Date;
   }): Promise<UpdateOwnedAiAgentOutcome>;
+
+  abstract loadOwnedAgentScopeContext(params: {
+    ownerUserId: string;
+    agentId: string;
+  }): Promise<LoadOwnedAgentScopeContextOutcome>;
+
+  abstract upsertOwnedAgentProjectScope(params: {
+    ownerUserId: string;
+    agentId: string;
+    projectId: string;
+    scopedRole: ProjectRole;
+    resolver: ProjectAccessResolver;
+    now: Date;
+  }): Promise<UpsertOwnedAgentProjectScopeOutcome>;
+
+  abstract disableOwnedAgentProjectScope(params: {
+    ownerUserId: string;
+    agentId: string;
+    projectId: string;
+    resolver: ProjectAccessResolver;
+    now: Date;
+  }): Promise<DisableOwnedAgentProjectScopeOutcome>;
 }

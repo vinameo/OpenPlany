@@ -1,17 +1,27 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import {
+  lowerProjectRole,
   MAX_AI_AGENTS_PER_OWNER,
+  type AgentProjectScopeItemResponse,
+  type AgentProjectScopesResponse,
   type MyAiAgentListResponse,
   type MyAiAgentResponse,
 } from '@repo/contracts';
 import { Clock } from '../auth/clock.js';
 import { ApiException } from '../common/apiException.js';
+import { ProjectAccessResolver } from '../projects/access/projectAccessResolver.js';
 import {
   assertValidCreateAiAgentHandle,
   type CreateAiAgentDto,
 } from './dto/createAiAgent.dto.js';
 import type { UpdateAiAgentDto } from './dto/updateAiAgent.dto.js';
+import type { UpsertAgentProjectScopeDto } from './dto/upsertAgentProjectScope.dto.js';
 import { AiAgentsRepository } from './repositories/aiAgents.repository.js';
+import {
+  revokeAgentScopesForOwner,
+  type RevokeAgentScopesOptions,
+} from './revokeAgentScopes.js';
 
 @Injectable()
 export class AiAgentsService {
@@ -19,6 +29,7 @@ export class AiAgentsService {
 
   constructor(
     private readonly repository: AiAgentsRepository,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly clock: Clock,
   ) {}
 
@@ -130,5 +141,173 @@ export class AiAgentsService {
         );
         return result.agent;
     }
+  }
+
+  async listProjectScopes(
+    actorId: string,
+    agentId: string,
+  ): Promise<AgentProjectScopesResponse> {
+    const ctx = await this.repository.loadOwnedAgentScopeContext({
+      ownerUserId: actorId,
+      agentId,
+    });
+
+    if (ctx.kind === 'owner_inactive') {
+      throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+        key: 'errors:http.unauthenticated',
+      });
+    }
+    if (ctx.kind === 'owner_is_bot') {
+      throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+        key: 'aiAgent:errors.botCannotManageAgents',
+      });
+    }
+    if (ctx.kind === 'agent_not_found') {
+      throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+        key: 'aiAgent:errors.notFound',
+      });
+    }
+
+    const items: AgentProjectScopeItemResponse[] = [];
+    for (const ws of ctx.workspaces) {
+      const accessible = await this.projectAccessResolver.forWorkspace({
+        workspaceId: ws.workspaceId,
+        userId: actorId,
+        workspaceRole: ws.workspaceRole,
+      });
+
+      for (const entry of accessible.projects) {
+        const stored = ctx.scopesByProjectId.get(entry.project.id);
+        const ownerEffectiveRole = entry.access.role;
+        const isUnblockedEnabled = Boolean(
+          stored && stored.isEnabled && stored.blockedAt === null,
+        );
+        items.push({
+          projectId: entry.project.id,
+          projectIdentifier: entry.project.identifier,
+          projectName: entry.project.name,
+          workspaceId: ws.workspaceId,
+          workspaceSlug: ws.workspaceSlug,
+          workspaceName: ws.workspaceName,
+          ownerEffectiveRole,
+          isEnabled: isUnblockedEnabled,
+          scopedRole: stored?.scopedRole ?? null,
+          effectiveRole:
+            isUnblockedEnabled && stored
+              ? lowerProjectRole(ownerEffectiveRole, stored.scopedRole)
+              : null,
+          blockedAt: stored?.blockedAt ? stored.blockedAt.toISOString() : null,
+        });
+      }
+    }
+
+    return { items };
+  }
+
+  async upsertProjectScope(
+    actorId: string,
+    agentId: string,
+    projectId: string,
+    dto: UpsertAgentProjectScopeDto,
+    requestId = '',
+  ): Promise<AgentProjectScopeItemResponse> {
+    const result = await this.repository.upsertOwnedAgentProjectScope({
+      ownerUserId: actorId,
+      agentId,
+      projectId,
+      scopedRole: dto.scopedRole,
+      resolver: this.projectAccessResolver,
+      now: this.clock.now(),
+    });
+
+    switch (result.kind) {
+      case 'owner_inactive':
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+          key: 'errors:http.unauthenticated',
+        });
+      case 'owner_is_bot':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'aiAgent:errors.botCannotManageAgents',
+        });
+      case 'agent_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+          key: 'aiAgent:errors.notFound',
+        });
+      case 'project_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'PROJECT_NOT_FOUND', {
+          key: 'project:errors.notFound',
+        });
+      case 'project_forbidden':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'project:errors.forbidden',
+        });
+      case 'blocked_by_admin':
+        throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          'AGENT_BLOCKED_BY_PROJECT_ADMIN',
+          { key: 'aiAgent:errors.blockedByProjectAdmin' },
+        );
+      case 'exceeds_owner_role':
+        throw new ApiException(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          'AGENT_SCOPE_EXCEEDS_OWNER_ROLE',
+          { key: 'aiAgent:errors.scopeExceedsOwnerRole' },
+        );
+      case 'ok':
+        this.logger.log(
+          `ai_agents.scope_upserted actorId=${actorId} agentId=${agentId} projectId=${projectId} scopedRole=${dto.scopedRole} requestId=${requestId}`,
+        );
+        return result.item;
+    }
+  }
+
+  async disableProjectScope(
+    actorId: string,
+    agentId: string,
+    projectId: string,
+    requestId = '',
+  ): Promise<AgentProjectScopeItemResponse> {
+    const result = await this.repository.disableOwnedAgentProjectScope({
+      ownerUserId: actorId,
+      agentId,
+      projectId,
+      resolver: this.projectAccessResolver,
+      now: this.clock.now(),
+    });
+
+    switch (result.kind) {
+      case 'owner_inactive':
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+          key: 'errors:http.unauthenticated',
+        });
+      case 'owner_is_bot':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'aiAgent:errors.botCannotManageAgents',
+        });
+      case 'agent_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+          key: 'aiAgent:errors.notFound',
+        });
+      case 'project_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'PROJECT_NOT_FOUND', {
+          key: 'project:errors.notFound',
+        });
+      case 'project_forbidden':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'project:errors.forbidden',
+        });
+      case 'ok':
+        this.logger.log(
+          `ai_agents.scope_disabled actorId=${actorId} agentId=${agentId} projectId=${projectId} requestId=${requestId}`,
+        );
+        return result.item;
+    }
+  }
+
+  revokeScopesForOwner(
+    manager: EntityManager,
+    options: RevokeAgentScopesOptions,
+  ): Promise<number> {
+    return revokeAgentScopesForOwner(manager, options);
   }
 }

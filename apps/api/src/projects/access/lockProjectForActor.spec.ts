@@ -2,6 +2,7 @@ import type { ProjectAccess } from '@repo/contracts';
 import type { EntityManager } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeProjectAccessResolver } from '../../../test/fakes/projectsFakes.js';
+import { AgentProjectScope } from '../../aiAgents/entities/agentProjectScope.entity.js';
 import { User } from '../../auth/entities/user.entity.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
 import { Project } from '../entities/project.entity.js';
@@ -214,5 +215,148 @@ describe('lockProjectForActor', () => {
         lock: { mode: 'pessimistic_write' },
       }),
     );
+  });
+
+  it('TC21: locks agent User and AgentProjectScope and passes agentScopedRole when agentUserId is set', async () => {
+    const project = { id: 'proj-1', workspaceId: 'ws-1' } as Project;
+    const workspaceMember = {
+      workspaceId: 'ws-1',
+      memberId: 'user-1',
+      role: 'member',
+      isActive: true,
+    } as WorkspaceMember;
+    const projectMember = {
+      workspaceId: 'ws-1',
+      projectId: 'proj-1',
+      memberId: 'user-1',
+      role: 'contributor',
+      isActive: true,
+    } as ProjectMember;
+    const owner = {
+      id: 'user-1',
+      isActive: true,
+      isBot: false,
+      maskedAt: null,
+    } as User;
+    const agent = {
+      id: 'agent-1',
+      ownerUserId: 'user-1',
+      isActive: true,
+      isBot: true,
+      maskedAt: null,
+    } as User;
+    const scope = {
+      id: 'scope-1',
+      workspaceId: 'ws-1',
+      projectId: 'proj-1',
+      agentUserId: 'agent-1',
+      ownerUserId: 'user-1',
+      scopedRole: 'commenter',
+      isEnabled: true,
+      blockedAt: null,
+    } as AgentProjectScope;
+
+    const findOne = vi
+      .fn()
+      .mockImplementation(
+        (entityClass: unknown, opts?: { where?: { id?: string } }) => {
+          if (entityClass === Project) return Promise.resolve(project);
+          if (entityClass === WorkspaceMember)
+            return Promise.resolve(workspaceMember);
+          if (entityClass === ProjectMember)
+            return Promise.resolve(projectMember);
+          if (entityClass === User) {
+            return Promise.resolve(
+              opts?.where?.id === 'agent-1' ? agent : owner,
+            );
+          }
+          if (entityClass === AgentProjectScope) return Promise.resolve(scope);
+          return Promise.resolve(null);
+        },
+      );
+
+    const manager = { findOne } as unknown as EntityManager;
+    const resolver = new FakeProjectAccessResolver();
+    const clampedAccess: ProjectAccess = {
+      role: 'commenter',
+      permissions: ['project.comments.create'],
+    };
+    resolver.membershipAccess = clampedAccess;
+
+    const result = await lockProjectForActor(manager, resolver, {
+      ...defaultOptions,
+      agentUserId: 'agent-1',
+    });
+
+    expect(result).toEqual({ kind: 'ok', project, access: clampedAccess });
+    expect(resolver.lastMembership).toEqual({
+      workspaceRole: 'member',
+      assignedRole: 'contributor',
+      agentScopedRole: 'commenter',
+    });
+  });
+
+  it('TC21: returns actor_inactive when agent User is inactive and forbidden when AgentProjectScope is missing/blocked', async () => {
+    const project = { id: 'proj-1', workspaceId: 'ws-1' } as Project;
+    const workspaceMember = {
+      workspaceId: 'ws-1',
+      memberId: 'user-1',
+      role: 'member',
+      isActive: true,
+    } as WorkspaceMember;
+    const owner = {
+      id: 'user-1',
+      isActive: true,
+      isBot: false,
+      maskedAt: null,
+    } as User;
+
+    let agentRow: User | null = null;
+    let scopeRow: AgentProjectScope | null = null;
+
+    const findOne = vi
+      .fn()
+      .mockImplementation(
+        (entityClass: unknown, opts?: { where?: { id?: string } }) => {
+          if (entityClass === Project) return Promise.resolve(project);
+          if (entityClass === WorkspaceMember)
+            return Promise.resolve(workspaceMember);
+          if (entityClass === ProjectMember) return Promise.resolve(null);
+          if (entityClass === User) {
+            return Promise.resolve(
+              opts?.where?.id === 'agent-1' ? agentRow : owner,
+            );
+          }
+          if (entityClass === AgentProjectScope)
+            return Promise.resolve(scopeRow);
+          return Promise.resolve(null);
+        },
+      );
+
+    const manager = { findOne } as unknown as EntityManager;
+    const resolver = new FakeProjectAccessResolver();
+
+    expect(
+      await lockProjectForActor(manager, resolver, {
+        ...defaultOptions,
+        agentUserId: 'agent-1',
+      }),
+    ).toEqual({ kind: 'actor_inactive' });
+
+    agentRow = {
+      id: 'agent-1',
+      ownerUserId: 'user-1',
+      isActive: true,
+      isBot: true,
+      maskedAt: null,
+    } as User;
+    scopeRow = null;
+
+    expect(
+      await lockProjectForActor(manager, resolver, {
+        ...defaultOptions,
+        agentUserId: 'agent-1',
+      }),
+    ).toEqual({ kind: 'forbidden' });
   });
 });

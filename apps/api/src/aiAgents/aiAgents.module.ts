@@ -8,8 +8,10 @@ import { AuthModule } from '../auth/auth.module.js';
 import { User } from '../auth/entities/user.entity.js';
 import { NoStoreMiddleware } from '../auth/noStore.middleware.js';
 import { InMemorySlidingWindowLimiter } from '../common/slidingWindowLimiter.js';
+import { ProjectAccessModule } from '../projects/access/projectAccess.module.js';
 import { Project } from '../projects/entities/project.entity.js';
 import { Workspace } from '../workspaces/entities/workspace.entity.js';
+import { WorkspaceMember } from '../workspaces/entities/workspaceMember.entity.js';
 import { AiAgentsService } from './aiAgents.service.js';
 import { AgentProjectScope } from './entities/agentProjectScope.entity.js';
 import { MyAiAgentsController } from './myAiAgents.controller.js';
@@ -24,7 +26,14 @@ import {
 @Module({
   imports: [
     AuthModule,
-    TypeOrmModule.forFeature([User, AgentProjectScope, Project, Workspace]),
+    ProjectAccessModule,
+    TypeOrmModule.forFeature([
+      User,
+      AgentProjectScope,
+      Project,
+      Workspace,
+      WorkspaceMember,
+    ]),
   ],
   controllers: [MyAiAgentsController],
   providers: [

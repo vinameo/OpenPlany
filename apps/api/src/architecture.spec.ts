@@ -193,6 +193,7 @@ describe('Architecture', () => {
       'projects/access/projectAccessResolver.ts',
       'projects/access/projectAccessGuard.ts',
       'projects/projects.service.ts',
+      'aiAgents/aiAgents.service.ts',
     ]);
     const callers = sourceFiles(SRC, '.ts')
       .filter((f) => !f.endsWith('.spec.ts'))
