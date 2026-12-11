@@ -3,7 +3,12 @@ import type {
   SettingsGroup,
   SettingsSection,
 } from "../../settings/settingsNavigation";
-import { SettingsIcon, StatesIcon, UsersIcon } from "../../workspaces/icons";
+import {
+  BotIcon,
+  SettingsIcon,
+  StatesIcon,
+  UsersIcon,
+} from "../../workspaces/icons";
 
 export const PROJECT_SETTINGS_GROUPS = [
   { key: "general", labelKey: "project:settings.groups.general" },
@@ -34,6 +39,13 @@ export const PROJECT_SETTINGS_SECTIONS: readonly ProjectSettingsSection[] = [
     group: "general",
     labelKey: "project:settings.sections.members",
     icon: UsersIcon,
+    viewPermission: "project.members.view",
+  },
+  {
+    key: "ai-agents",
+    group: "general",
+    labelKey: "project:settings.sections.aiAgents",
+    icon: BotIcon,
     viewPermission: "project.members.view",
   },
   {

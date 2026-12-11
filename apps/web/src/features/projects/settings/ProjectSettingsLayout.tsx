@@ -9,7 +9,7 @@ import { useSettingsSectionKey } from "../../settings/settingsSectionHandle";
 import { useCurrentWorkspace } from "../../workspaces/currentWorkspace/useCurrentWorkspace";
 import { useCurrentProject } from "../detail/currentProjectContext";
 import { ProjectLoadError } from "../detail/ProjectLoadError";
-import { projectPath, projectSettingsPath } from "../projectPaths";
+import { projectPath, projectSettingsSectionPath } from "../projectPaths";
 import { ProjectSettingsCard } from "./ProjectSettingsCard";
 import {
   PROJECT_SETTINGS_GROUPS,
@@ -52,7 +52,7 @@ export function ProjectSettingsLayout() {
       groups={nav.groups}
       activeKey={nav.activeKey}
       pathFor={(key) =>
-        projectSettingsPath(workspace.slug, projectIdentifier, key)
+        projectSettingsSectionPath(workspace.slug, projectIdentifier, key)
       }
     />
   );
@@ -65,7 +65,7 @@ export function ProjectSettingsLayout() {
       groups={nav.groups}
       activeKey={nav.activeKey}
       pathFor={(key) =>
-        projectSettingsPath(workspace.slug, projectIdentifier, key)
+        projectSettingsSectionPath(workspace.slug, projectIdentifier, key)
       }
     />
   );

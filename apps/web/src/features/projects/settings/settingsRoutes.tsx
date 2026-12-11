@@ -1,3 +1,4 @@
+import { ProjectAiAgentsSettingsPage } from "../../aiAgents/ProjectAiAgentsSettingsPage";
 import { ProjectGeneralSettingsPage } from "./general/ProjectGeneralSettingsPage";
 import { ProjectMembersSettingsPage } from "./members/ProjectMembersSettingsPage";
 import { ProjectStatesPage } from "./states/ProjectStatesPage";
@@ -20,6 +21,10 @@ export function ProjectMembersSettingsRoute() {
       <ProjectMembersSettingsPage />
     </ProjectSettingsSectionRoute>
   );
+}
+
+export function ProjectAiAgentsSettingsRoute() {
+  return <ProjectAiAgentsSettingsPage />;
 }
 
 export function ProjectStatesSettingsRoute() {
