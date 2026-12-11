@@ -39,8 +39,14 @@ import { Role } from '../roles/entities/role.entity.js';
 import { RolePermission } from '../roles/entities/rolePermission.entity.js';
 import { RolePermissionHistory } from '../roles/entities/rolePermissionHistory.entity.js';
 import { UserCreateRateLimitGuard } from './userCreateRateLimitGuard.js';
-
 import { RolesModule } from '../roles/roles.module.js';
+import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity.js';
+import { Project } from '../projects/entities/project.entity.js';
+import { Workspace } from '../workspaces/entities/workspace.entity.js';
+import { AdminAiAgentsController } from './aiAgents/adminAiAgents.controller.js';
+import { AdminAiAgentsService } from './aiAgents/adminAiAgents.service.js';
+import { AdminAiAgentsRepository } from './aiAgents/repositories/adminAiAgents.repository.js';
+import { TypeOrmAdminAiAgentsRepository } from './aiAgents/repositories/typeOrmAdminAiAgents.repository.js';
 
 @Module({
   imports: [
@@ -53,11 +59,19 @@ import { RolesModule } from '../roles/roles.module.js';
       Permission,
       RolePermission,
       RolePermissionHistory,
+      AgentProjectScope,
+      Project,
+      Workspace,
     ]),
   ],
-  controllers: [AdminUsersController, AdminRolesController],
+  controllers: [
+    AdminUsersController,
+    AdminRolesController,
+    AdminAiAgentsController,
+  ],
   providers: [
     AdminUsersService,
+    AdminAiAgentsService,
     passwordConfirmationProvider(
       ADMIN_REAUTH_CONFIRMATION,
       ADMIN_REAUTH_CONFIRMATION_OPTIONS,
@@ -90,6 +104,10 @@ import { RolesModule } from '../roles/roles.module.js';
     },
     { provide: AdminUsersRepository, useClass: TypeOrmAdminUsersRepository },
     {
+      provide: AdminAiAgentsRepository,
+      useClass: TypeOrmAdminAiAgentsRepository,
+    },
+    {
       provide: RolePermissionsRepository,
       useClass: TypeOrmRolePermissionsRepository,
     },
@@ -100,6 +118,10 @@ export class AdminModule implements NestModule {
     // Responses carry administrative or role permission settings that must not be cached
     consumer
       .apply(NoStoreMiddleware)
-      .forRoutes(AdminUsersController, AdminRolesController);
+      .forRoutes(
+        AdminUsersController,
+        AdminRolesController,
+        AdminAiAgentsController,
+      );
   }
 }

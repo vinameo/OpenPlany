@@ -7,10 +7,16 @@ import {
   type AgentProjectScopesResponse,
   type MyAiAgentListResponse,
   type MyAiAgentResponse,
+  type ProjectAiAgentItemResponse,
+  type ProjectAiAgentListResponse,
 } from '@repo/contracts';
 import { Clock } from '../auth/clock.js';
 import { ApiException } from '../common/apiException.js';
-import { ProjectAccessResolver } from '../projects/access/projectAccessResolver.js';
+import {
+  ProjectAccessResolver,
+  type AccessibleProject,
+} from '../projects/access/projectAccessResolver.js';
+import type { MemberWorkspace } from '../workspaces/repositories/workspaces.repository.js';
 import {
   assertValidCreateAiAgentHandle,
   type CreateAiAgentDto,
@@ -309,5 +315,66 @@ export class AiAgentsService {
     options: RevokeAgentScopesOptions,
   ): Promise<number> {
     return revokeAgentScopesForOwner(manager, options);
+  }
+
+  listForProject(
+    ws: MemberWorkspace,
+    project: AccessibleProject,
+  ): Promise<ProjectAiAgentListResponse> {
+    const includeOwnerEmail = ws.permissions.includes(
+      'workspace.members.email.view',
+    );
+    return this.repository.listProjectAiAgents({
+      workspaceId: ws.id,
+      projectId: project.project.id,
+      includeOwnerEmail,
+    });
+  }
+
+  async setProjectBlock(
+    ws: MemberWorkspace,
+    project: AccessibleProject,
+    actorId: string,
+    agentId: string,
+    blocked: boolean,
+    requestId = '',
+  ): Promise<ProjectAiAgentItemResponse> {
+    const includeOwnerEmail = ws.permissions.includes(
+      'workspace.members.email.view',
+    );
+    const result = await this.repository.setProjectAiAgentBlocked({
+      workspaceId: ws.id,
+      projectId: project.project.id,
+      actorId,
+      agentId,
+      blocked,
+      includeOwnerEmail,
+      resolver: this.projectAccessResolver,
+      now: this.clock.now(),
+    });
+
+    switch (result.kind) {
+      case 'actor_inactive':
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+          key: 'errors:http.unauthenticated',
+        });
+      case 'project_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'PROJECT_NOT_FOUND', {
+          key: 'project:errors.notFound',
+        });
+      case 'project_forbidden':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'errors:forbidden',
+        });
+      case 'agent_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+          key: 'aiAgent:errors.notFound',
+        });
+      case 'ok':
+        this.logger.log(
+          `ai_agents.project_block_updated actorId=${actorId} projectId=${project.project.id} agentId=${agentId} blocked=${String(blocked)} requestId=${requestId}`,
+        );
+        return result.item;
+    }
   }
 }

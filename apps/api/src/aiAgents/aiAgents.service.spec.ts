@@ -17,6 +17,7 @@ import {
   type DisableOwnedAgentProjectScopeOutcome,
   type ListOwnedAiAgentsOutcome,
   type LoadOwnedAgentScopeContextOutcome,
+  type SetProjectAiAgentBlockedOutcome,
   type UpdateOwnedAiAgentOutcome,
   type UpsertOwnedAgentProjectScopeOutcome,
 } from './repositories/aiAgents.repository.js';
@@ -77,6 +78,14 @@ class StubAiAgentsRepository extends AiAgentsRepository {
 
   async disableOwnedAgentProjectScope(): Promise<DisableOwnedAgentProjectScopeOutcome> {
     return this.disableScopeResult;
+  }
+
+  async listProjectAiAgents() {
+    return { items: [], total: 0 };
+  }
+
+  async setProjectAiAgentBlocked(): Promise<SetProjectAiAgentBlockedOutcome> {
+    return { kind: 'agent_not_found' };
   }
 }
 

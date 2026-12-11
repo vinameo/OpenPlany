@@ -1,16 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
+  Brackets,
   type DataSource,
   type EntityManager,
   In,
   IsNull,
 } from 'typeorm';
 import {
+  AI_AGENTS_PAGE_MAX,
+  effectiveProjectRole,
   lowerProjectRole,
   MAX_AI_AGENTS_PER_OWNER,
   PROJECT_ROLE_RANK,
   type MyAiAgentResponse,
+  type ProjectAccessPolicies,
+  type ProjectAiAgentItemResponse,
+  type ProjectAiAgentListResponse,
   type ProjectRole,
 } from '@repo/contracts';
 import { User } from '../../auth/entities/user.entity.js';
@@ -20,7 +26,12 @@ import { runTransactionWithRetry } from '../../database/transactionRetry.js';
 import { lockProjectForActor } from '../../projects/access/lockProjectForActor.js';
 import type { ProjectAccessResolver } from '../../projects/access/projectAccessResolver.js';
 import { Project } from '../../projects/entities/project.entity.js';
-import { ACTIVE_PROJECT } from '../../projects/projectFilters.js';
+import { ProjectMember } from '../../projects/entities/projectMember.entity.js';
+import {
+  ACTIVE_PROJECT,
+  ACTIVE_PROJECT_MEMBER,
+} from '../../projects/projectFilters.js';
+import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.js';
 import { Workspace } from '../../workspaces/entities/workspace.entity.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
 import { AgentProjectScope } from '../entities/agentProjectScope.entity.js';
@@ -31,6 +42,7 @@ import {
   type ListOwnedAiAgentsOutcome,
   type LoadOwnedAgentScopeContextOutcome,
   type OwnerWorkspaceMembershipRow,
+  type SetProjectAiAgentBlockedOutcome,
   type StoredAgentScopeRow,
   type UpdateOwnedAiAgentOutcome,
   type UpsertOwnedAgentProjectScopeOutcome,
@@ -80,11 +92,109 @@ async function countEnabledProjectsForAgents(
   return counts;
 }
 
+async function buildProjectAiAgentItems(
+  manager: EntityManager,
+  policies: ProjectAccessPolicies,
+  params: {
+    workspaceId: string;
+    projectId: string;
+    scopes: readonly AgentProjectScope[];
+    includeOwnerEmail: boolean;
+  },
+): Promise<ProjectAiAgentItemResponse[]> {
+  if (params.scopes.length === 0) return [];
+
+  const userIds = Array.from(
+    new Set(
+      params.scopes.flatMap((s) => [s.agentUserId, s.ownerUserId]),
+    ),
+  );
+  const ownerIds = Array.from(new Set(params.scopes.map((s) => s.ownerUserId)));
+
+  const users = await manager.find(User, { where: { id: In(userIds) } });
+  const wsMembers = await manager.find(WorkspaceMember, {
+    where: {
+      workspaceId: params.workspaceId,
+      memberId: In(ownerIds),
+      isActive: true,
+    },
+  });
+  const projMembers = await manager.find(ProjectMember, {
+    where: {
+      ...ACTIVE_PROJECT_MEMBER,
+      workspaceId: params.workspaceId,
+      projectId: params.projectId,
+      memberId: In(ownerIds),
+    },
+  });
+
+  const userById = new Map(users.map((u) => [u.id, u]));
+  const wsRoleByOwner = new Map(wsMembers.map((m) => [m.memberId, m.role]));
+  const projRoleByOwner = new Map(
+    projMembers.map((m) => [m.memberId, m.role]),
+  );
+
+  const items: ProjectAiAgentItemResponse[] = [];
+  for (const scope of params.scopes) {
+    const agent = userById.get(scope.agentUserId);
+    const owner = userById.get(scope.ownerUserId);
+    if (!agent || !owner || agent.maskedAt !== null) continue;
+
+    const ownerRole = effectiveProjectRole(
+      {
+        workspaceRole: wsRoleByOwner.get(owner.id) ?? null,
+        assignedRole: projRoleByOwner.get(owner.id) ?? null,
+      },
+      policies,
+    );
+
+    const canExecute =
+      scope.isEnabled &&
+      scope.blockedAt === null &&
+      agent.isActive &&
+      owner.isActive &&
+      owner.maskedAt === null &&
+      ownerRole !== null;
+
+    items.push({
+      agentId: agent.id,
+      handle: agent.username,
+      displayName: agent.displayName ?? '',
+      isAgentActive: agent.isActive,
+      isEnabled: scope.isEnabled,
+      scopedRole: scope.scopedRole,
+      effectiveRole:
+        canExecute && ownerRole !== null
+          ? lowerProjectRole(ownerRole, scope.scopedRole)
+          : null,
+      blockedAt: scope.blockedAt ? scope.blockedAt.toISOString() : null,
+      blockedById: scope.blockedById,
+      owner: {
+        id: owner.id,
+        displayName: owner.displayName ?? '',
+        email:
+          params.includeOwnerEmail && owner.maskedAt === null
+            ? owner.email
+            : null,
+        avatarUrl: owner.avatar,
+        isActive: owner.isActive,
+      },
+      createdAt: scope.createdAt.toISOString(),
+      updatedAt: scope.updatedAt.toISOString(),
+    });
+  }
+
+  return items;
+}
+
 @Injectable()
 export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
   private readonly logger = new Logger(TypeOrmAiAgentsRepository.name);
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly policyStore: ProjectAccessPolicyStore,
+  ) {
     super();
   }
 
@@ -628,6 +738,161 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
         onRetry: (attempt) =>
           this.logger.warn(
             `ai_agents.scope_disable_retry attempt=${attempt} agentId=${params.agentId} projectId=${params.projectId}`,
+          ),
+      },
+    );
+  }
+
+  async listProjectAiAgents(params: {
+    workspaceId: string;
+    projectId: string;
+    includeOwnerEmail: boolean;
+  }): Promise<ProjectAiAgentListResponse> {
+    const manager = this.dataSource.manager;
+
+    const qb = manager
+      .createQueryBuilder(AgentProjectScope, 's')
+      .innerJoin(
+        User,
+        'agent',
+        'agent.id = s.agentUserId AND agent.isBot = true AND agent.maskedAt IS NULL',
+      )
+      .where({
+        workspaceId: params.workspaceId,
+        projectId: params.projectId,
+      })
+      .andWhere(
+        new Brackets((sub) => {
+          sub.where('s.isEnabled = true').orWhere('s.blockedAt IS NOT NULL');
+        }),
+      )
+      .orderBy('s.createdAt', 'ASC')
+      .addOrderBy('s.id', 'ASC')
+      .take(AI_AGENTS_PAGE_MAX);
+
+    const [scopes, total] = await qb.getManyAndCount();
+    const items = await buildProjectAiAgentItems(
+      manager,
+      this.policyStore.policies(),
+      {
+        workspaceId: params.workspaceId,
+        projectId: params.projectId,
+        scopes,
+        includeOwnerEmail: params.includeOwnerEmail,
+      },
+    );
+
+    return { items, total };
+  }
+
+  async setProjectAiAgentBlocked(params: {
+    workspaceId: string;
+    projectId: string;
+    actorId: string;
+    agentId: string;
+    blocked: boolean;
+    includeOwnerEmail: boolean;
+    resolver: ProjectAccessResolver;
+    now: Date;
+  }): Promise<SetProjectAiAgentBlockedOutcome> {
+    return runTransactionWithRetry(
+      this.dataSource,
+      async (manager): Promise<SetProjectAiAgentBlockedOutcome> => {
+        const locked = await lockProjectForActor(manager, params.resolver, {
+          workspaceId: params.workspaceId,
+          projectId: params.projectId,
+          actorId: params.actorId,
+          projectLock: 'pessimistic_read',
+        });
+        if (locked.kind === 'project_gone') {
+          return { kind: 'project_not_found' };
+        }
+        if (locked.kind === 'actor_inactive') {
+          return { kind: 'actor_inactive' };
+        }
+        if (
+          locked.kind === 'forbidden' ||
+          !locked.access.permissions.includes('project.members.manage')
+        ) {
+          return { kind: 'project_forbidden' };
+        }
+
+        const scope = await manager.findOne(AgentProjectScope, {
+          where: {
+            workspaceId: params.workspaceId,
+            projectId: params.projectId,
+            agentUserId: params.agentId,
+          },
+          lock: { mode: 'for_no_key_update' },
+        });
+        if (!scope) {
+          return { kind: 'agent_not_found' };
+        }
+
+        const agent = await manager.findOne(User, {
+          where: {
+            id: params.agentId,
+            isBot: true,
+            maskedAt: IsNull(),
+          },
+          lock: { mode: 'pessimistic_read' },
+        });
+        if (!agent) {
+          return { kind: 'agent_not_found' };
+        }
+
+        if (params.blocked && scope.blockedAt === null) {
+          await manager.update(
+            AgentProjectScope,
+            { id: scope.id },
+            {
+              blockedAt: params.now,
+              blockedById: params.actorId,
+              updatedAt: params.now,
+            },
+          );
+          scope.blockedAt = params.now;
+          scope.blockedById = params.actorId;
+          scope.updatedAt = params.now;
+        } else if (
+          !params.blocked &&
+          (scope.blockedAt !== null || scope.blockedById !== null)
+        ) {
+          await manager.update(
+            AgentProjectScope,
+            { id: scope.id },
+            {
+              blockedAt: null,
+              blockedById: null,
+              updatedAt: params.now,
+            },
+          );
+          scope.blockedAt = null;
+          scope.blockedById = null;
+          scope.updatedAt = params.now;
+        }
+
+        const [item] = await buildProjectAiAgentItems(
+          manager,
+          this.policyStore.policies(),
+          {
+            workspaceId: params.workspaceId,
+            projectId: params.projectId,
+            scopes: [scope],
+            includeOwnerEmail: params.includeOwnerEmail,
+          },
+        );
+        if (!item) {
+          return { kind: 'agent_not_found' };
+        }
+
+        return { kind: 'ok', item };
+      },
+      {
+        maxAttempts: 3,
+        onRetry: (attempt) =>
+          this.logger.warn(
+            `ai_agents.project_block_retry attempt=${attempt} projectId=${params.projectId} agentId=${params.agentId}`,
           ),
       },
     );

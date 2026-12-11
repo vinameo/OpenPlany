@@ -1,6 +1,8 @@
 import type {
   AgentProjectScopeItemResponse,
   MyAiAgentResponse,
+  ProjectAiAgentItemResponse,
+  ProjectAiAgentListResponse,
   ProjectRole,
   WorkspaceRole,
 } from '@repo/contracts';
@@ -66,6 +68,13 @@ export type DisableOwnedAgentProjectScopeOutcome =
   | { kind: 'project_not_found' }
   | { kind: 'project_forbidden' };
 
+export type SetProjectAiAgentBlockedOutcome =
+  | { kind: 'ok'; item: ProjectAiAgentItemResponse }
+  | { kind: 'actor_inactive' }
+  | { kind: 'project_not_found' }
+  | { kind: 'project_forbidden' }
+  | { kind: 'agent_not_found' };
+
 export abstract class AiAgentsRepository {
   abstract listOwnedAgents(ownerUserId: string): Promise<ListOwnedAiAgentsOutcome>;
 
@@ -105,4 +114,21 @@ export abstract class AiAgentsRepository {
     resolver: ProjectAccessResolver;
     now: Date;
   }): Promise<DisableOwnedAgentProjectScopeOutcome>;
+
+  abstract listProjectAiAgents(params: {
+    workspaceId: string;
+    projectId: string;
+    includeOwnerEmail: boolean;
+  }): Promise<ProjectAiAgentListResponse>;
+
+  abstract setProjectAiAgentBlocked(params: {
+    workspaceId: string;
+    projectId: string;
+    actorId: string;
+    agentId: string;
+    blocked: boolean;
+    includeOwnerEmail: boolean;
+    resolver: ProjectAccessResolver;
+    now: Date;
+  }): Promise<SetProjectAiAgentBlockedOutcome>;
 }
