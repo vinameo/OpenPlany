@@ -540,9 +540,6 @@ describe('Migrations (e2e)', () => {
   });
 
   it('AC-16: refuses to revert CreateProjectAccessPolicies if workspace_role_applied role history rows exist', async () => {
-    // 1. Revert down to ApplyProjectAccessPolicies first (when no later changes exist, they revert cleanly)
-    await undoUntil(migrationsDs, 'ApplyProjectAccessPolicies');
-
     const ownerId = await createUser(e2e, 'owner-mig-applied@openplany.dev', {
       is_superuser: true,
     });
@@ -562,14 +559,18 @@ describe('Migrations (e2e)', () => {
        VALUES ($1, 'Mig Applied Project', 'MAP2', 'square-check', '#868E96', 'cover-01', 'UTC') RETURNING id`,
       [wsId],
     );
-    await e2e.dataSource.query(
-      `INSERT INTO project_member_role_history (workspace_id, project_id, member_id, from_role, to_role, change_type, actor_id, request_id)
-       VALUES ($1, $2, $3, 'viewer', 'commenter', 'workspace_role_applied', $3, 'req-test-applied')`,
-      [wsId, project!.id, ownerId],
-    );
 
-    const schemaBefore = await schemaSnapshot(migrationsDs);
+    // 1. Revert down to ApplyProjectAccessPolicies first (when no later changes exist, they revert cleanly)
+    await undoUntil(migrationsDs, 'ApplyProjectAccessPolicies');
+
     try {
+      await e2e.dataSource.query(
+        `INSERT INTO project_member_role_history (workspace_id, project_id, member_id, from_role, to_role, change_type, actor_id, request_id)
+         VALUES ($1, $2, $3, 'viewer', 'commenter', 'workspace_role_applied', $3, 'req-test-applied')`,
+        [wsId, project!.id, ownerId],
+      );
+
+      const schemaBefore = await schemaSnapshot(migrationsDs);
       await expect(
         migrationsDs.undoLastMigration({ transaction: 'each' }),
       ).rejects.toThrow(
@@ -585,10 +586,7 @@ describe('Migrations (e2e)', () => {
   });
 
   it('AC-13, AC-14, AC-15: ApplyProjectAccessPolicies updates the 6 input rows and down() restores them', async () => {
-    // 1. Revert down to ApplyProjectAccessPolicies first
-    await undoUntil(migrationsDs, 'ApplyProjectAccessPolicies');
-
-    // 2. Setup workspace and project with the 6 rows of AC-13
+    // 1. Setup workspace and project while at latest schema so HTTP auth matches current User entity
     const adminUser = await createUser(e2e, 'ac13-admin@openplany.dev', {
       is_superuser: true,
     });
@@ -638,6 +636,9 @@ describe('Migrations (e2e)', () => {
       [wsId],
     );
     const pId = project!.id;
+
+    // 2. Revert down to ApplyProjectAccessPolicies before inserting the 6 pre-policy project_members rows
+    await undoUntil(migrationsDs, 'ApplyProjectAccessPolicies');
 
     // (1) active Workspace Admin with 'admin'
     // (2) active Guest with 'contributor'
@@ -959,6 +960,23 @@ describe('Migrations (e2e)', () => {
     );
 
     // 2. Live round-trip on database
+    // Seed user, workspace, and project while at latest schema so HTTP auth matches current User entity
+    const ownerId = await createUser(e2e, 'mig-backfill@openplany.dev', {
+      is_superuser: true,
+    });
+    const created = await request(e2e.app.getHttpServer())
+      .post('/api/workspaces')
+      .set('Cookie', await signInCookie(e2e, 'mig-backfill@openplany.dev'))
+      .set('Origin', DEFAULT_E2E_ORIGIN)
+      .send({ name: 'Mig Backfill', slug: 'mig-bf', organizationSize: '2-10' })
+      .expect(201);
+    const wsId = created.body.id as string;
+    const [project] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO projects (workspace_id, name, identifier, icon_name, icon_color, cover_key, timezone)
+       VALUES ($1, 'Mig BF Project', 'MBF', 'square-check', '#868E96', 'cover-01', 'UTC') RETURNING id`,
+      [wsId],
+    );
+
     // Revert CreateWorkItemStates
     await undoUntil(migrationsDs, 'CreateWorkItemStates');
 
@@ -981,21 +999,6 @@ describe('Migrations (e2e)', () => {
     expect(droppedPerm).toHaveLength(0);
 
     // Insert a work item without state_id (feature 20 state)
-    const ownerId = await createUser(e2e, 'mig-backfill@openplany.dev', {
-      is_superuser: true,
-    });
-    const created = await request(e2e.app.getHttpServer())
-      .post('/api/workspaces')
-      .set('Cookie', await signInCookie(e2e, 'mig-backfill@openplany.dev'))
-      .set('Origin', DEFAULT_E2E_ORIGIN)
-      .send({ name: 'Mig Backfill', slug: 'mig-bf', organizationSize: '2-10' })
-      .expect(201);
-    const wsId = created.body.id as string;
-    const [project] = await e2e.dataSource.query<{ id: string }[]>(
-      `INSERT INTO projects (workspace_id, name, identifier, icon_name, icon_color, cover_key, timezone)
-       VALUES ($1, 'Mig BF Project', 'MBF', 'square-check', '#868E96', 'cover-01', 'UTC') RETURNING id`,
-      [wsId],
-    );
     const [insertedWi] = await insertWorkItem(e2e.dataSource, {
       workspaceId: wsId,
       projectId: project!.id,
