@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [develop, production]
+  # Actions → CI → Run workflow: runs the checks and the device tests on the chosen branch.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -65,3 +67,57 @@ jobs:
 
       - name: API e2e tests
         run: pnpm --filter @repo/api test:e2e
+
+  # The same user flows on the devices of openspec/workflow.toml: desktop Chrome,
+  # iPhone 15 (WebKit) and Pixel 7 (Chrome). They run in the reviewer's checkout
+  # during review, and here only when started by hand (Run workflow); on pull
+  # requests and pushes the job is skipped, which GitHub counts as passing.
+  device-e2e:
+    name: Device tests
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: openplany
+          POSTGRES_PASSWORD: openplany
+          POSTGRES_DB: openplany
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U openplany -d openplany"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The tests derive their own throwaway <db>_e2e from this URL (apps/web/playwright.config.ts).
+      DATABASE_URL: postgresql://openplany:openplany@localhost:5432/openplany
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium and WebKit
+        run: pnpm --filter @repo/web exec playwright install --with-deps chromium webkit
+
+      - name: Device tests (desktop-web, iphone-web, android-web)
+        run: pnpm --filter @repo/web test:e2e
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 14
