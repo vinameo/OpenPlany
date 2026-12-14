@@ -9,6 +9,7 @@ import {
 test("TC11, TC13, TC14: employee manages AI agents from the project header, project settings, and admin directory", async ({
   page,
   deviceEmail,
+  isPhone,
 }) => {
   const suffix = uniqueSuffix();
   const slug = `ws-ai-${suffix}`;
@@ -74,6 +75,22 @@ test("TC11, TC13, TC14: employee manages AI agents from the project header, proj
   const manageButton = page.getByRole("button", { name: "Manage AI Agents" });
   await expect(manageButton).toBeVisible();
   await expectNoHorizontalScroll(page);
+  // Phones: the control collapses to an icon-only button that keeps its
+  // accessible name, and the current breadcrumb item keeps its full text
+  // instead of being squeezed to ellipsis by the header actions (TC11).
+  if (isPhone) {
+    const currentCrumb = page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .locator("[aria-current='page']");
+    await expect(currentCrumb).toBeVisible();
+    const crumbIntact = await currentCrumb.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth,
+    );
+    expect(crumbIntact, "current breadcrumb item must not be truncated").toBe(
+      true,
+    );
+  }
+  // Reachable by its accessible name on every device (icon-only on phones).
   await manageButton.click();
 
   const manageDialog = page.getByRole("dialog");

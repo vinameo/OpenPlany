@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Anchor, Breadcrumbs, Button, Skeleton, Text } from "@mantine/core";
+import {
+  ActionIcon,
+  Anchor,
+  Breadcrumbs,
+  Button,
+  Skeleton,
+  Text,
+} from "@mantine/core";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ManageProjectMyAiAgentsModal } from "../../aiAgents/ManageProjectMyAiAgentsModal";
@@ -85,16 +92,27 @@ export function ProjectPageHeader() {
           </nav>
         </div>
         <div className={classes.headerActions}>
-          {project && (
-            <Button
-              variant="default"
-              size="md"
-              leftSection={<BotIcon width={16} height={16} />}
-              onClick={() => setManageOpen(true)}
-            >
-              {t("aiAgent:manage.button")}
-            </Button>
-          )}
+          {project &&
+            (mode === "mobile" ? (
+              <ActionIcon
+                variant="default"
+                size="md"
+                aria-label={t("aiAgent:manage.button")}
+                title={t("aiAgent:manage.button")}
+                onClick={() => setManageOpen(true)}
+              >
+                <BotIcon width={16} height={16} />
+              </ActionIcon>
+            ) : (
+              <Button
+                variant="default"
+                size="md"
+                leftSection={<BotIcon width={16} height={16} />}
+                onClick={() => setManageOpen(true)}
+              >
+                {t("aiAgent:manage.button")}
+              </Button>
+            ))}
         </div>
       </header>
 
