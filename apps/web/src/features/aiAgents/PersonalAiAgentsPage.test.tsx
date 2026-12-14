@@ -896,6 +896,155 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
     expect(screen.getByRole("button", { name: "Resume Agent" })).toBeDisabled();
   });
 
+  it("TC10/TC11 regression: admin hold arriving while the Pause Undo toast is visible dismisses Undo and blocks reactivation", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agent = makeAgent({
+      id: "agent-hold-late",
+      handle: "binh.hold-late",
+      isActive: true,
+    });
+    const patchBodies: { isActive?: boolean }[] = [];
+    let pauseApplied = false;
+    let resolveHeldList: ((response: Response) => void) | null = null;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () => {
+        if (!pauseApplied) {
+          return jsonResponse(200, { items: [agent], maxQuota: 20 });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveHeldList = resolve;
+        });
+      },
+      "GET /api/users/me/ai-agents/agent-hold-late/project-scopes": () =>
+        jsonResponse(200, { items: [] }),
+      "PATCH /api/users/me/ai-agents/agent-hold-late": (init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          isActive?: boolean;
+        };
+        patchBodies.push(body);
+        pauseApplied = true;
+        return jsonResponse(200, { ...agent, ...body });
+      },
+    });
+
+    const { user } = renderAppAt("/ai-agents", true);
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.hold-late/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Pause Agent" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Undo" }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(resolveHeldList).not.toBeNull());
+
+    // Instance admin hold arrives through a list refetch while the toast is visible.
+    resolveHeldList!(
+      jsonResponse(200, {
+        items: [{ ...agent, isActive: false, deactivatedByAdmin: true }],
+        maxQuota: 20,
+      }),
+    );
+
+    expect(
+      await screen.findByText("Deactivated by Instance admin"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume Agent" })).toBeDisabled();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Undo" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(patchBodies).toEqual([{ isActive: false }]);
+  });
+
+  it("TC11 stale Undo: 403 AGENT_DEACTIVATED_BY_ADMIN maps err.code and dismisses the toast", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    let agent = makeAgent({
+      id: "agent-stale-undo",
+      handle: "binh.stale-undo",
+      isActive: true,
+    });
+    let patchCalls = 0;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-stale-undo/project-scopes": () =>
+        jsonResponse(200, { items: [] }),
+      "PATCH /api/users/me/ai-agents/agent-stale-undo": (init) => {
+        patchCalls += 1;
+        const body = JSON.parse(String(init?.body)) as {
+          isActive?: boolean;
+        };
+        if (patchCalls === 1) {
+          agent = { ...agent, ...body };
+          return jsonResponse(200, agent);
+        }
+        agent = { ...agent, isActive: false, deactivatedByAdmin: true };
+        return apiError(
+          403,
+          "AGENT_DEACTIVATED_BY_ADMIN",
+          "raw backend string ignored",
+        );
+      },
+    });
+
+    const { user } = renderAppAt("/ai-agents", true);
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.stale-undo/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Pause Agent" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText(
+        "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Deactivated by Instance admin"),
+    ).toBeInTheDocument();
+    expect(patchCalls).toBe(2);
+    expect(screen.getByRole("button", { name: "Resume Agent" })).toBeDisabled();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Undo" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("surfaces server VALIDATION_ERROR field messages and keeps inputs on error", async () => {
     const binhSession = makeSession({
       user: {

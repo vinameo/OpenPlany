@@ -5,9 +5,10 @@ import {
   Box,
   NavLink,
   ScrollArea,
+  Select,
   Text,
 } from "@mantine/core";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { AuthUser } from "../auth/api/authTypes";
 import { KeyIcon, UserIcon } from "../profile/icons";
@@ -190,12 +191,35 @@ export function AccountSidebar({
 export function AccountMobileNav({
   user,
   backPath,
-  agentCount,
   isInstanceAdmin,
   onEditProfile,
   onChangePassword,
 }: AccountSidebarProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  const selectData = [
+    {
+      value: "edit-profile",
+      label: t("profile:userMenu.editProfile"),
+    },
+    {
+      value: "change-password",
+      label: t("profile:userMenu.changePassword"),
+    },
+    {
+      value: "ai-agents",
+      label: t("profile:userMenu.aiAgents"),
+    },
+    ...(isInstanceAdmin
+      ? [
+          {
+            value: "admin-ai-agents",
+            label: `${t("common:roles.workspace.admin")} · ${t("workspace:switcher.aiAgents")}`,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Box className={classes.mobileNav} hiddenFrom="sm">
@@ -213,13 +237,26 @@ export function AccountMobileNav({
         <Text className={classes.heading}>{t("aiAgent:personal.title")}</Text>
       </div>
 
-      {user && <AccountSummaryCard user={user} />}
-
-      <AccountNavItems
-        agentCount={agentCount}
-        isInstanceAdmin={isInstanceAdmin}
-        onEditProfile={onEditProfile}
-        onChangePassword={onChangePassword}
+      <Select
+        aria-label={t("profile:userMenu.ariaLabel", {
+          name: user?.displayName ?? "",
+        })}
+        data={selectData}
+        value="ai-agents"
+        allowDeselect={false}
+        searchable={false}
+        checkIconPosition="right"
+        onChange={(value) => {
+          if (value === "edit-profile") {
+            onEditProfile();
+          } else if (value === "change-password") {
+            onChangePassword();
+          } else if (value === "ai-agents") {
+            navigate(AI_AGENTS_PATH);
+          } else if (value === "admin-ai-agents") {
+            navigate(ADMIN_AI_AGENTS_PATH);
+          }
+        }}
       />
     </Box>
   );

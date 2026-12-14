@@ -9,6 +9,10 @@ export interface AiAgentUndoNotificationOptions {
   onUndo: () => Promise<void>;
 }
 
+export function hideAiAgentUndoNotification(): void {
+  notifications.hide(AI_AGENT_UNDO_NOTIFICATION_ID);
+}
+
 /**
  * Shared reversible-action Toast: replaces the previous toast deterministically
  * via the fixed notification id and disables Undo while the inverse mutation runs.

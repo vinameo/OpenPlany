@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Alert,
   Badge,
@@ -22,7 +22,10 @@ import {
   aiAgentDisplayNameError,
   mapAiAgentMutationError,
 } from "./aiAgentErrors";
-import { showAiAgentUndoNotification } from "./aiAgentNotifications";
+import {
+  hideAiAgentUndoNotification,
+  showAiAgentUndoNotification,
+} from "./aiAgentNotifications";
 import { AI_AGENTS_PATH } from "./aiAgentPaths";
 import { useUpdateMyAiAgentMutation } from "./api/aiAgentQueries";
 import classes from "./PersonalAiAgentsPage.module.css";
@@ -40,6 +43,23 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
   const [nameError, setNameError] = useState<string | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
 
+  const latestAgentRef = useRef(agent);
+  const statusToastAgentIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestAgentRef.current = agent;
+  }, [agent]);
+
+  useEffect(() => {
+    if (
+      agent.deactivatedByAdmin &&
+      statusToastAgentIdRef.current === agent.id
+    ) {
+      hideAiAgentUndoNotification();
+      statusToastAgentIdRef.current = null;
+    }
+  }, [agent.deactivatedByAdmin, agent.id]);
+
   async function handleToggleActive() {
     const nextActive = !agent.isActive;
     setCardError(null);
@@ -48,6 +68,7 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
         agentId: agent.id,
         body: { isActive: nextActive },
       });
+      statusToastAgentIdRef.current = agent.id;
       showAiAgentUndoNotification({
         message: t(
           nextActive ? "aiAgent:toast.resumed" : "aiAgent:toast.paused",
@@ -55,10 +76,23 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
         ),
         undoLabel: t("aiAgent:undo.action"),
         onUndo: async () => {
-          await updateMutation.mutateAsync({
-            agentId: agent.id,
-            body: { isActive: agent.isActive },
-          });
+          const current = latestAgentRef.current;
+          if (current.deactivatedByAdmin) {
+            hideAiAgentUndoNotification();
+            statusToastAgentIdRef.current = null;
+            return;
+          }
+          try {
+            await updateMutation.mutateAsync({
+              agentId: agent.id,
+              body: { isActive: agent.isActive },
+            });
+          } catch (err: unknown) {
+            setCardError(mapAiAgentMutationError(err, t).message);
+            hideAiAgentUndoNotification();
+          } finally {
+            statusToastAgentIdRef.current = null;
+          }
         },
       });
     } catch (err: unknown) {
