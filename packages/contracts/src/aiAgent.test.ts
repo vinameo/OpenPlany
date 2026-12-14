@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { en } from "./catalog/en.js";
+import { vi } from "./catalog/vi.js";
 import {
   AI_AGENT_DISPLAY_NAME_MAX,
   AI_AGENT_DISPLAY_NAME_MIN,
@@ -35,7 +37,36 @@ describe("aiAgent contracts (TC01–TC08)", () => {
       AGENT_NOT_FOUND: "AGENT_NOT_FOUND",
       AGENT_SCOPE_EXCEEDS_OWNER_ROLE: "AGENT_SCOPE_EXCEEDS_OWNER_ROLE",
       AGENT_BLOCKED_BY_PROJECT_ADMIN: "AGENT_BLOCKED_BY_PROJECT_ADMIN",
+      AGENT_DEACTIVATED_BY_ADMIN: "AGENT_DEACTIVATED_BY_ADMIN",
     });
+  });
+
+  it("admin hold copy (change 0005 contracts spec): error, owner badge and admin hold label exist in en and vi with matching placeholders", () => {
+    const keys = [
+      "errors.deactivatedByAdmin",
+      "badge.adminHold",
+      "admin.adminHold",
+    ] as const;
+
+    for (const key of keys) {
+      const enText = en.aiAgent[key];
+      expect(enText, `en catalog must define aiAgent:${key}`).toBeTypeOf(
+        "string",
+      );
+      const viText = vi.aiAgent[key];
+      expect(viText, `vi catalog must define aiAgent:${key}`).toBeTypeOf(
+        "string",
+      );
+      const extract = (text: string) =>
+        (text.match(/\{\{([^}]+)\}\}/g) ?? [])
+          .map((m) => m.slice(2, -2).trim())
+          .sort();
+      expect(extract(viText)).toEqual(extract(enText));
+    }
+
+    expect(en.aiAgent["errors.deactivatedByAdmin"]).toBe(
+      "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
+    );
   });
 
   it("TC01: normalizes and accepts minimum valid 4-character dot-separated handle", () => {

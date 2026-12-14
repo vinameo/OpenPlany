@@ -19,6 +19,7 @@ import { CreateWorkItems1791610500000 } from '../src/database/migrations/1791610
 import { CreateWorkItemStates1791610600000 } from '../src/database/migrations/1791610600000-CreateWorkItemStates.js';
 import { CreateWorkItemPriorities1791610700000 } from '../src/database/migrations/1791610700000-CreateWorkItemPriorities.js';
 import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migrations/1791610800000-AddHumanSponsoredAiAgents.js';
+import { AddAdminAgentHold1791610900000 } from '../src/database/migrations/1791610900000-AddAdminAgentHold.js';
 
 /**
  * Migrations meet real data (CLAUDE.md §8 design pass): the newest migrations
@@ -26,8 +27,10 @@ import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migratio
  * awkward but legal rows production will have. After each down() the schema
  * must equal a fresh database built up to that version, and the final schema
  * must equal the start. A new migration is the newest one, so it is covered.
+ * The window must keep ApplyProjectAccessPolicies inside it: the row
+ * assertions below re-verify its policy application after the re-apply.
  */
-const ROUNDTRIP_COUNT = 7;
+const ROUNDTRIP_COUNT = 8;
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../src/database/migrations');
 
@@ -1411,5 +1414,111 @@ describe('Migrations (e2e)', () => {
       [proj!.id],
     );
     expect(workItemStillExists[0]!.count).toBe(1);
+  });
+
+  it('AddAdminAgentHold1791610900000: admin hold columns, full FK index, users_admin_hold_check, and reversible round-trip (TC05, change 0005)', async () => {
+    const migration = new AddAdminAgentHold1791610900000();
+
+    // Pre-check refuses a re-run over an existing column
+    const colExistsRunner = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes("column_name = 'admin_deactivated_at'")) {
+          return [{ '?column?': 1 }];
+        }
+        return [];
+      }),
+    };
+    await expect(
+      migration.up(colExistsRunner as unknown as import('typeorm').QueryRunner),
+    ).rejects.toThrow(
+      'Cannot create users.admin_deactivated_at: column already exists.',
+    );
+
+    await migrationsDs.runMigrations({ transaction: 'each' });
+
+    // Full (non-partial) FK index on users.admin_deactivated_by_id (PS4, L16)
+    const fkIndexes = await migrationsDs.query<
+      { indexname: string; indexdef: string }[]
+    >(`
+      SELECT indexname, indexdef
+      FROM pg_indexes
+      WHERE schemaname = 'public' AND indexname = 'users_admin_deactivated_by_id_idx'
+    `);
+    expect(fkIndexes).toHaveLength(1);
+    expect(fkIndexes[0]!.indexdef.includes(' WHERE ')).toBe(false);
+
+    // A held agent over realistic rows
+    const ownerId = await createUser(e2e, 'mig-hold-owner@openplany.dev', {
+      is_superuser: true,
+    });
+    const adminId = await createUser(e2e, 'mig-hold-admin@openplany.dev', {
+      is_superuser: true,
+    });
+    const [heldAgent] = await migrationsDs.query<{ id: string }[]>(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id, admin_deactivated_at, admin_deactivated_by_id)
+       VALUES ('!bot-unusable', 'mig.hold-bot-1', NULL, 'Mig Hold Bot 1', false, true, true, $1, now(), $2)
+       RETURNING id`,
+      [ownerId, adminId],
+    );
+
+    // TC05: a raw reactivation of a held agent violates users_admin_hold_check
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(`UPDATE users SET is_active = true WHERE id = $1`, [
+          heldAgent!.id,
+        ]),
+      ).rejects.toThrow(/users_admin_hold_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // A human row can never carry a hold
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `UPDATE users SET admin_deactivated_at = now() WHERE id = $1`,
+          [ownerId],
+        ),
+      ).rejects.toThrow(/users_admin_hold_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // down() drops the check, the index and both columns; up() restores them
+    await undoUntil(migrationsDs, 'AddAdminAgentHold');
+
+    const droppedCols = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name IN ('admin_deactivated_at', 'admin_deactivated_by_id')`,
+    );
+    expect(droppedCols).toHaveLength(0);
+    const droppedCheck = await migrationsDs.query(
+      `SELECT 1 FROM pg_constraint WHERE conname = 'users_admin_hold_check'`,
+    );
+    expect(droppedCheck).toHaveLength(0);
+    const droppedIndex = await migrationsDs.query(
+      `SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'users_admin_deactivated_by_id_idx'`,
+    );
+    expect(droppedIndex).toHaveLength(0);
+
+    // The held agent row itself survives the revert (no user rows are deleted)
+    const agentSurvives = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM users WHERE id = $1`,
+      [heldAgent!.id],
+    );
+    expect(agentSurvives[0]!.count).toBe(1);
+
+    await migrationsDs.runMigrations({ transaction: 'each' });
+
+    const restoredCols = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name IN ('admin_deactivated_at', 'admin_deactivated_by_id')`,
+    );
+    expect(restoredCols).toHaveLength(2);
+    // No backfill: the re-applied stamp columns are empty
+    const stampAfterReapply = await migrationsDs.query<
+      { admin_deactivated_at: Date | null }[]
+    >(`SELECT admin_deactivated_at FROM users WHERE id = $1`, [heldAgent!.id]);
+    expect(stampAfterReapply[0]!.admin_deactivated_at).toBeNull();
   });
 });

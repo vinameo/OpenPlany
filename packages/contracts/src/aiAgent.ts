@@ -26,6 +26,7 @@ export const AI_AGENT_ERROR_CODES = {
   AGENT_NOT_FOUND: "AGENT_NOT_FOUND",
   AGENT_SCOPE_EXCEEDS_OWNER_ROLE: "AGENT_SCOPE_EXCEEDS_OWNER_ROLE",
   AGENT_BLOCKED_BY_PROJECT_ADMIN: "AGENT_BLOCKED_BY_PROJECT_ADMIN",
+  AGENT_DEACTIVATED_BY_ADMIN: "AGENT_DEACTIVATED_BY_ADMIN",
 } as const;
 
 export type AiAgentErrorCode =
@@ -186,6 +187,8 @@ export interface MyAiAgentResponse {
   handle: string;
   displayName: string;
   isActive: boolean;
+  /** True while an Instance admin hold (users.admin_deactivated_at) is set. */
+  deactivatedByAdmin: boolean;
   enabledProjectCount: number;
   createdAt: string;
   updatedAt: string;
@@ -264,6 +267,8 @@ export interface AdminAiAgentResponse {
   handle: string;
   displayName: string;
   isActive: boolean;
+  /** When the Instance admin hold was stamped, ISO string; null when unheld. */
+  adminDeactivatedAt: string | null;
   enabledProjectCount: number;
   owner: AiAgentSponsorSummary;
   createdAt: string;

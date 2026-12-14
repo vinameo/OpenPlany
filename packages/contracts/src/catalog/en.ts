@@ -1049,6 +1049,7 @@ export const en = {
     "badge.inactive": "Inactive",
     "badge.blocked": "Blocked by Project Admin",
     "badge.deactivatedOwner": "Deactivated",
+    "badge.adminHold": "Deactivated by Instance admin",
     "personal.documentTitle": "AI Agents · OpenPlany",
     "personal.title": "AI Agents",
     "personal.yourTitle": "Your AI Agents",
@@ -1191,6 +1192,7 @@ export const en = {
     "admin.colActions": "Actions",
     "admin.deactivateButton": "Deactivate",
     "admin.activateButton": "Activate",
+    "admin.adminHold": "Admin hold",
     "admin.deactivateAriaLabel": "Deactivate @{{handle}}",
     "admin.activateAriaLabel": "Activate @{{handle}}",
     "admin.showing": "Showing {{from}}–{{to}} of {{total}}",
@@ -1213,6 +1215,8 @@ export const en = {
       "You can't grant an AI agent a higher role than your own project role.",
     "errors.blockedByProjectAdmin":
       "This AI agent is blocked in this project by a Project Admin.",
+    "errors.deactivatedByAdmin":
+      "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
     "errors.botCannotManageAgents": "Bot accounts can't manage AI agents.",
     "errors.tooManyWrites": "Too many AI agent changes. Try again later.",
     "errors.searchInvalid":

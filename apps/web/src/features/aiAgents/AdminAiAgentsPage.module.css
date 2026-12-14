@@ -23,3 +23,7 @@
 .tableWrapper {
   overflow-x: auto;
 }
+
+.holdLabel {
+  white-space: nowrap;
+}

@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import {
+  AI_AGENT_ERROR_CODES,
   MAX_AI_AGENTS_PER_OWNER,
   type AdminAiAgentListQuery,
   type AdminAiAgentListResponse,
@@ -17,6 +18,7 @@ import {
   type ProjectRole,
   type UpdateAiAgentRequest,
 } from "@repo/contracts";
+import { ApiRequestError } from "../../../lib/apiClient";
 import { aiAgentApi } from "./aiAgentApi";
 
 function applyPersonalScopeUpdate(
@@ -159,6 +161,19 @@ export function useUpdateMyAiAgentMutation() {
         queryKey: aiAgentKeys.projectAll(),
       });
       void queryClient.invalidateQueries({ queryKey: aiAgentKeys.adminAll() });
+    },
+    onError: (err) => {
+      // A stale view can still offer reactivation of an admin-held agent.
+      // The 403 AGENT_DEACTIVATED_BY_ADMIN refreshes the list so the hold
+      // (disabled control + badge) shows instead of the stale state.
+      if (
+        err instanceof ApiRequestError &&
+        err.code === AI_AGENT_ERROR_CODES.AGENT_DEACTIVATED_BY_ADMIN
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: aiAgentKeys.personal(),
+        });
+      }
     },
   });
 }

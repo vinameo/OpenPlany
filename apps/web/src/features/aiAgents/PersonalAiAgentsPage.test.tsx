@@ -102,6 +102,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
           handle: body.handle,
           displayName: body.displayName,
           isActive: true,
+          deactivatedByAdmin: false,
           enabledProjectCount: 0,
           createdAt: "2026-12-10T00:00:00.000Z",
           updatedAt: "2026-12-10T00:00:00.000Z",
@@ -241,6 +242,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
           handle: body.handle,
           displayName: body.displayName,
           isActive: true,
+          deactivatedByAdmin: false,
           enabledProjectCount: 0,
           createdAt: "2026-12-10T00:00:00.000Z",
           updatedAt: "2026-12-10T00:00:00.000Z",
@@ -288,6 +290,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       handle: "binh.reviewer",
       displayName: "Binh Reviewer",
       isActive: true,
+      deactivatedByAdmin: false,
       enabledProjectCount: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
@@ -387,6 +390,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       handle: "binh.coder-1",
       displayName: "Binh Coder 1",
       isActive: true,
+      deactivatedByAdmin: false,
       enabledProjectCount: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
@@ -396,6 +400,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       handle: "binh.reviewer-2",
       displayName: "Binh Reviewer 2",
       isActive: true,
+      deactivatedByAdmin: false,
       enabledProjectCount: 0,
       createdAt: "2026-12-10T00:01:00.000Z",
       updatedAt: "2026-12-10T00:01:00.000Z",
@@ -516,6 +521,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       handle: "binh.coder-1",
       displayName: "Binh Coder 1",
       isActive: true,
+      deactivatedByAdmin: false,
       enabledProjectCount: 0,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
@@ -585,5 +591,120 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
 
     expect(await screen.findByText("Effective: Viewer")).toBeInTheDocument();
     expect(upsertBodies).toEqual([{ scopedRole: "viewer" }]);
+  });
+
+  it("TC11: owner sees a held agent — reactivation control disabled with the admin-hold badge", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+
+    const heldAgent: MyAiAgentResponse = {
+      id: "agent-held",
+      handle: "binh.coder-1",
+      displayName: "Binh Coder 1",
+      isActive: false,
+      deactivatedByAdmin: true,
+      enabledProjectCount: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-14T09:30:00.000Z",
+    };
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [heldAgent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-held/project-scopes": () =>
+        jsonResponse(200, { items: [] }),
+    });
+
+    renderAppAt("/ai-agents");
+
+    expect(await screen.findByText("@binh.coder-1")).toBeInTheDocument();
+
+    // The badge explains why reactivation is unavailable
+    expect(
+      await screen.findByText("Deactivated by Instance admin"),
+    ).toBeInTheDocument();
+
+    // The control that would reactivate the agent is disabled
+    const activeSwitch = screen.getByRole("switch", {
+      name: "Enable binh.coder-1",
+    });
+    expect(activeSwitch).toBeDisabled();
+    expect(activeSwitch).not.toBeChecked();
+  });
+
+  it("TC11: stale view — reactivation returns 403 AGENT_DEACTIVATED_BY_ADMIN, page maps err.code and refreshes the agent", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+
+    // Stale view: the owner paused the agent before the admin hold landed,
+    // so the loaded row doesn't know about the hold yet.
+    let held = false;
+    const agent: MyAiAgentResponse = {
+      id: "agent-stale",
+      handle: "binh.coder-1",
+      displayName: "Binh Coder 1",
+      isActive: false,
+      deactivatedByAdmin: false,
+      enabledProjectCount: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    };
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, {
+          items: [{ ...agent, deactivatedByAdmin: held }],
+          maxQuota: 20,
+        }),
+      "GET /api/users/me/ai-agents/agent-stale/project-scopes": () =>
+        jsonResponse(200, { items: [] }),
+      "PATCH /api/users/me/ai-agents/agent-stale": () => {
+        // The server knows about the hold even though the view was stale
+        held = true;
+        return apiError(
+          403,
+          "AGENT_DEACTIVATED_BY_ADMIN",
+          "raw backend string ignored",
+        );
+      },
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+
+    // The stale view still offers reactivation
+    const activeSwitch = await screen.findByRole("switch", {
+      name: "Enable binh.coder-1",
+    });
+    expect(activeSwitch).toBeEnabled();
+    await user.click(activeSwitch);
+
+    // The specific message is chosen by err.code, never err.message
+    expect(
+      await screen.findByText(
+        "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
+      ),
+    ).toBeInTheDocument();
+
+    // The agent is refreshed: the hold badge appears and the control disables
+    expect(
+      await screen.findByText("Deactivated by Instance admin"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "Enable binh.coder-1" }),
+    ).toBeDisabled();
   });
 });

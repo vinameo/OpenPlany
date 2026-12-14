@@ -50,6 +50,11 @@ export function mapAiAgentMutationError(
           field: null,
           message: t("aiAgent:errors.blockedByProjectAdmin"),
         };
+      case AI_AGENT_ERROR_CODES.AGENT_DEACTIVATED_BY_ADMIN:
+        return {
+          field: null,
+          message: t("aiAgent:errors.deactivatedByAdmin"),
+        };
       case "TOO_MANY_ATTEMPTS":
         return {
           field: null,
