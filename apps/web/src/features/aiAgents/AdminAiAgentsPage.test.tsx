@@ -209,9 +209,7 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
     shouldFail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(
-      await screen.findByText("No AI agents found"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No AI agents found")).toBeInTheDocument();
 
     cleanup();
 

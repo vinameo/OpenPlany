@@ -76,7 +76,9 @@ export type SetProjectAiAgentBlockedOutcome =
   | { kind: 'agent_not_found' };
 
 export abstract class AiAgentsRepository {
-  abstract listOwnedAgents(ownerUserId: string): Promise<ListOwnedAiAgentsOutcome>;
+  abstract listOwnedAgents(
+    ownerUserId: string,
+  ): Promise<ListOwnedAiAgentsOutcome>;
 
   abstract createOwnedAgent(params: {
     ownerUserId: string;

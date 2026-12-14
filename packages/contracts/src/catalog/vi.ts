@@ -1097,7 +1097,8 @@ export const vi: TranslatedCatalog = {
       "Bạn không thể cấp cho AI Agent vai trò cao hơn vai trò hiện tại của bạn trong dự án.",
     "errors.blockedByProjectAdmin":
       "AI Agent này đã bị Project Admin chặn trong dự án.",
-    "errors.botCannotManageAgents": "Tài khoản Bot không thể quản lý AI Agents.",
+    "errors.botCannotManageAgents":
+      "Tài khoản Bot không thể quản lý AI Agents.",
     "errors.tooManyWrites": "Bạn thao tác quá nhanh. Vui lòng thử lại sau.",
     "errors.searchInvalid":
       "Từ khoá tìm kiếm không hợp lệ (tối đa {{max}} ký tự)",

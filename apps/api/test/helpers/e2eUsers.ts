@@ -88,7 +88,11 @@ export async function createUser(
       `INSERT INTO users (email, username, password, first_name, last_name, display_name, user_timezone, is_superuser, is_active, is_bot)
        VALUES ($1, $2, $3, 'Bot', 'Sponsor', 'Bot Sponsor', 'UTC', false, true, false)
        RETURNING id`,
-      [`sponsor-${sponsorTag}@openplany.dev`, `sponsor_${sponsorTag}`, passwordHash],
+      [
+        `sponsor-${sponsorTag}@openplany.dev`,
+        `sponsor_${sponsorTag}`,
+        passwordHash,
+      ],
     );
     extraColumns.owner_user_id = sponsor[0]!.id;
   }

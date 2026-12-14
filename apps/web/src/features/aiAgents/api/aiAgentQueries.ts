@@ -184,10 +184,7 @@ export function useDisableMyAiAgentProjectScopeMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (params: { agentId: string; projectId: string }) =>
-      aiAgentApi.disableMyAiAgentProjectScope(
-        params.agentId,
-        params.projectId,
-      ),
+      aiAgentApi.disableMyAiAgentProjectScope(params.agentId, params.projectId),
     onSuccess: (updated, variables) => {
       applyPersonalScopeUpdate(queryClient, variables.agentId, updated);
     },

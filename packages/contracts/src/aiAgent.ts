@@ -1,7 +1,4 @@
-import {
-  effectiveProjectRole,
-  type ProjectAccess,
-} from "./projectAccess.js";
+import { effectiveProjectRole, type ProjectAccess } from "./projectAccess.js";
 import type { ProjectAccessPolicies } from "./projectAccessPolicy.js";
 import type { ProjectRolePermissions } from "./projectPermissions.js";
 import { lowerProjectRole, type ProjectRole } from "./projectRoles.js";
@@ -227,8 +224,7 @@ export interface ProjectAiAgentListResponse {
 }
 
 export const ADMIN_AI_AGENT_STATUSES = ["all", "active", "inactive"] as const;
-export type AdminAiAgentStatusFilter =
-  (typeof ADMIN_AI_AGENT_STATUSES)[number];
+export type AdminAiAgentStatusFilter = (typeof ADMIN_AI_AGENT_STATUSES)[number];
 
 export interface AdminAiAgentListQuery {
   search?: string;

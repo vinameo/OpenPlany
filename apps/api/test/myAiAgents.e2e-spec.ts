@@ -269,18 +269,13 @@ describe('Personal AI Agents API (/api/users/me/ai-agents, TC01–TC06, TC10–T
   });
 
   it('TC13: maps concurrent same-handle creations from different owners to one 201 and 409 AGENT_HANDLE_TAKEN with zero 5xx and exactly one persisted row', async () => {
-    const emails = [1, 2, 3, 4, 5].map(
-      (n) => `handle-race-${n}@openplany.dev`,
-    );
+    const emails = [1, 2, 3, 4, 5].map((n) => `handle-race-${n}@openplany.dev`);
     const cookies: string[] = [];
     for (const email of emails) {
       await createUser(e2e, email);
       cookies.push(await signInCookie(e2e, email));
     }
-    const seedOwnerId = await createUser(
-      e2e,
-      'handle-race-seed@openplany.dev',
-    );
+    const seedOwnerId = await createUser(e2e, 'handle-race-seed@openplany.dev');
 
     // Park every concurrent creation on an uncommitted duplicate handle, then
     // roll the seed row back so the five inserts race each other on
@@ -410,7 +405,10 @@ describe('Personal AI Agents API (/api/users/me/ai-agents, TC01–TC06, TC10–T
     await http()
       .post('/api/auth/sign-in')
       .set('Origin', ORIGIN)
-      .send({ email: 'binh.coder-1@openplany.dev', password: DEFAULT_E2E_PASSWORD })
+      .send({
+        email: 'binh.coder-1@openplany.dev',
+        password: DEFAULT_E2E_PASSWORD,
+      })
       .expect(401);
   });
 

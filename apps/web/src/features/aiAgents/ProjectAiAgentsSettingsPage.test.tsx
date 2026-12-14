@@ -132,9 +132,7 @@ describe("ProjectAiAgentsSettingsPage — TC31", () => {
     renderProjectAiAgents();
 
     expect(await screen.findByText("@binh.coder-1")).toBeInTheDocument();
-    expect(
-      await screen.findByText("Disabled by sponsor"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Disabled by sponsor")).toBeInTheDocument();
     // A disabled scope cannot execute, so the role column shows the em dash
     expect(screen.getByText("—")).toBeInTheDocument();
   });
@@ -173,15 +171,16 @@ describe("ProjectAiAgentsSettingsPage — TC31", () => {
         };
         return jsonResponse(200, currentItem);
       },
-      "DELETE /api/workspaces/acme/projects/OPS/ai-agents/agent-1/block": () => {
-        currentItem = {
-          ...currentItem,
-          effectiveRole: "contributor",
-          blockedAt: null,
-          blockedById: null,
-        };
-        return jsonResponse(200, currentItem);
-      },
+      "DELETE /api/workspaces/acme/projects/OPS/ai-agents/agent-1/block":
+        () => {
+          currentItem = {
+            ...currentItem,
+            effectiveRole: "contributor",
+            blockedAt: null,
+            blockedById: null,
+          };
+          return jsonResponse(200, currentItem);
+        },
     });
 
     const { user } = renderProjectAiAgents();

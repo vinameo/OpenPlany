@@ -10,7 +10,9 @@ export type UpdateAdminAiAgentStatusOutcome =
   | { kind: 'agent_not_found' };
 
 export abstract class AdminAiAgentsRepository {
-  abstract list(query: AdminAiAgentListQuery): Promise<AdminAiAgentListResponse>;
+  abstract list(
+    query: AdminAiAgentListQuery,
+  ): Promise<AdminAiAgentListResponse>;
 
   abstract updateStatus(params: {
     actorId: string;

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
 import type {
@@ -544,9 +550,7 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         jsonResponse(200, { items: [existingAgent], maxQuota: 20 }),
       "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
         jsonResponse(200, { items: [scope] }),
-      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": (
-        init,
-      ) => {
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": (init) => {
         const body = JSON.parse(String(init?.body)) as {
           scopedRole: ProjectRole;
         };
