@@ -2,9 +2,7 @@
 // Hand-written migration: do not regenerate with migration:generate.
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddHumanSponsoredAiAgents1791610800000
-  implements MigrationInterface
-{
+export class AddHumanSponsoredAiAgents1791610800000 implements MigrationInterface {
   name = 'AddHumanSponsoredAiAgents1791610800000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

@@ -75,14 +75,18 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
       qb.andWhere(
         new Brackets((sub) => {
           sub
-            .where(containsIgnoringCaseAndAccentsSql('agent.username', paramName))
+            .where(
+              containsIgnoringCaseAndAccentsSql('agent.username', paramName),
+            )
             .orWhere(
               containsIgnoringCaseAndAccentsSql('agent.displayName', paramName),
             )
             .orWhere(
               containsIgnoringCaseAndAccentsSql('owner.displayName', paramName),
             )
-            .orWhere(containsIgnoringCaseAndAccentsSql('owner.email', paramName));
+            .orWhere(
+              containsIgnoringCaseAndAccentsSql('owner.email', paramName),
+            );
         }),
         { [paramName]: normalizedTerm },
       );
@@ -159,7 +163,12 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
         }
 
         const agent = rowById.get(params.agentId);
-        if (!agent || !agent.isBot || agent.maskedAt !== null || !agent.ownerUserId) {
+        if (
+          !agent ||
+          !agent.isBot ||
+          agent.maskedAt !== null ||
+          !agent.ownerUserId
+        ) {
           return { kind: 'agent_not_found' };
         }
 

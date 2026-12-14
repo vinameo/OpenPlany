@@ -119,7 +119,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // TC18: Owner (Contributor on OPS) enables agent with scopedRole: "commenter"
     const enabledRes = await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'commenter' })
@@ -152,7 +154,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
     );
 
     const exceedRes = await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'contributor' })
@@ -167,7 +171,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // Re-enable as Commenter, then simulate Project Admin blocking the scope (TC20)
     await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'commenter' })
@@ -190,7 +196,11 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
     expect(delRes.body.blockedAt).toBeTypeOf('string');
 
     const dbBlocked = await e2e.dataSource.query<
-      { is_enabled: boolean; blocked_at: Date | null; blocked_by_id: string | null }[]
+      {
+        is_enabled: boolean;
+        blocked_at: Date | null;
+        blocked_by_id: string | null;
+      }[]
     >(
       `SELECT is_enabled, blocked_at, blocked_by_id FROM agent_project_scopes WHERE project_id = $1 AND agent_user_id = $2`,
       [seed.projectId, agentId],
@@ -201,7 +211,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // TC20: Subsequent PUT returns 403 AGENT_BLOCKED_BY_PROJECT_ADMIN
     const reEnableRes = await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'viewer' })
@@ -263,7 +275,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // R1.1 (agentScopedRole < ownerEffectiveRole): Owner is Contributor on OPS, scopes agent down to Commenter
     await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'commenter' })
@@ -334,7 +348,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // Enable agent ONLY on OPS (scopedRole: 'contributor'), NOT on SEC
     await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'contributor' })
@@ -446,7 +462,9 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
 
     // Re-enable as Contributor on OPS
     await http()
-      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`)
+      .put(
+        `/api/users/me/ai-agents/${agentId}/project-scopes/${seed.projectId}`,
+      )
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .send({ scopedRole: 'contributor' })

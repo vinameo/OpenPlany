@@ -1243,7 +1243,9 @@ describe('Migrations (e2e)', () => {
       migration.up(
         tableExistsRunner as unknown as import('typeorm').QueryRunner,
       ),
-    ).rejects.toThrow('Cannot create agent_project_scopes: table already exists.');
+    ).rejects.toThrow(
+      'Cannot create agent_project_scopes: table already exists.',
+    );
 
     const colExistsRunner = {
       query: vi.fn().mockImplementation((sql: string) => {
@@ -1255,11 +1257,17 @@ describe('Migrations (e2e)', () => {
     };
     await expect(
       migration.up(colExistsRunner as unknown as import('typeorm').QueryRunner),
-    ).rejects.toThrow('Cannot create users.owner_user_id: column already exists.');
+    ).rejects.toThrow(
+      'Cannot create users.owner_user_id: column already exists.',
+    );
 
     const dupUsernameRunner = {
       query: vi.fn().mockImplementation((sql: string) => {
-        if (sql.includes('SELECT count(*)::int AS count FROM users WHERE is_bot = true')) {
+        if (
+          sql.includes(
+            'SELECT count(*)::int AS count FROM users WHERE is_bot = true',
+          )
+        ) {
           return [{ count: 0 }];
         }
         if (sql.includes('GROUP BY lower(username)')) {

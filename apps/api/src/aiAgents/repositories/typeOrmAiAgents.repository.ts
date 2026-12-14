@@ -1,11 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import {
-  type DataSource,
-  type EntityManager,
-  In,
-  IsNull,
-} from 'typeorm';
+import { type DataSource, type EntityManager, In, IsNull } from 'typeorm';
 import {
   AI_AGENTS_PAGE_MAX,
   effectiveProjectRole,
@@ -79,9 +74,7 @@ async function buildProjectAiAgentItems(
   if (params.scopes.length === 0) return [];
 
   const userIds = Array.from(
-    new Set(
-      params.scopes.flatMap((s) => [s.agentUserId, s.ownerUserId]),
-    ),
+    new Set(params.scopes.flatMap((s) => [s.agentUserId, s.ownerUserId])),
   );
   const ownerIds = Array.from(new Set(params.scopes.map((s) => s.ownerUserId)));
 
@@ -104,9 +97,7 @@ async function buildProjectAiAgentItems(
 
   const userById = new Map(users.map((u) => [u.id, u]));
   const wsRoleByOwner = new Map(wsMembers.map((m) => [m.memberId, m.role]));
-  const projRoleByOwner = new Map(
-    projMembers.map((m) => [m.memberId, m.role]),
-  );
+  const projRoleByOwner = new Map(projMembers.map((m) => [m.memberId, m.role]));
 
   const items: ProjectAiAgentItemResponse[] = [];
   for (const scope of params.scopes) {

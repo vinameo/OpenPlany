@@ -13,12 +13,7 @@ import {
 @Module({
   imports: [
     RolesModule,
-    TypeOrmModule.forFeature([
-      Project,
-      ProjectMember,
-      User,
-      AgentProjectScope,
-    ]),
+    TypeOrmModule.forFeature([Project, ProjectMember, User, AgentProjectScope]),
   ],
   providers: [
     {

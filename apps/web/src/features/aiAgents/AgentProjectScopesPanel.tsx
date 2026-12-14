@@ -46,7 +46,9 @@ export function AgentProjectScopesPanel({
   const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
   const [scopeError, setScopeError] = useState<string | null>(null);
 
-  function resolveRoleForItem(item: AgentProjectScopeItemResponse): ProjectRole {
+  function resolveRoleForItem(
+    item: AgentProjectScopeItemResponse,
+  ): ProjectRole {
     const fallback = lowerProjectRole(item.ownerEffectiveRole, "contributor");
     const draft = draftRoles[item.projectId];
     // A disabled, unblocked scope keeps its last persisted (stale) role; once the
@@ -56,7 +58,7 @@ export function AgentProjectScopesPanel({
       !item.isEnabled && item.blockedAt === null && draft !== undefined;
     const candidate = preferDraft
       ? draft
-      : item.scopedRole ?? draft ?? fallback;
+      : (item.scopedRole ?? draft ?? fallback);
     return lowerProjectRole(item.ownerEffectiveRole, candidate);
   }
 

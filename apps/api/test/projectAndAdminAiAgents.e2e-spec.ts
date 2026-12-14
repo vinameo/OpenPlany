@@ -83,7 +83,10 @@ describe('Project AI Agents Block/Unblock & Instance Admin Directory (TC24–TC2
     const guestCookie = await signInCookie(e2e, 'guest@openplany.dev');
 
     // Non-project workspace member
-    const outsiderMemberId = await createUser(e2e, 'outsider-mem@openplany.dev');
+    const outsiderMemberId = await createUser(
+      e2e,
+      'outsider-mem@openplany.dev',
+    );
     const outsiderMemberCookie = await signInCookie(
       e2e,
       'outsider-mem@openplany.dev',
@@ -212,7 +215,9 @@ describe('Project AI Agents Block/Unblock & Instance Admin Directory (TC24–TC2
       .expect(403);
 
     // Verify blocked_at in DB remained null after forbidden attempts
-    const unblockedDb = await e2e.dataSource.query<{ blocked_at: Date | null }[]>(
+    const unblockedDb = await e2e.dataSource.query<
+      { blocked_at: Date | null }[]
+    >(
       `SELECT blocked_at FROM agent_project_scopes WHERE project_id = $1 AND agent_user_id = $2`,
       [projectId, agentId],
     );

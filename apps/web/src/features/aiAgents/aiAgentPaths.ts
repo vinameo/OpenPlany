@@ -35,7 +35,9 @@ export function projectAiAgentBlockApiPath(
   return `/api/workspaces/${encodeURIComponent(workspaceSlug)}/projects/${encodeURIComponent(projectIdentifier)}/ai-agents/${encodeURIComponent(agentId)}/block`;
 }
 
-export function adminAiAgentsApiPath(query: AdminAiAgentListQuery = {}): string {
+export function adminAiAgentsApiPath(
+  query: AdminAiAgentListQuery = {},
+): string {
   const searchParams = new URLSearchParams();
   if (query.search && query.search.trim().length > 0) {
     searchParams.set("search", query.search.trim());

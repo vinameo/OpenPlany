@@ -1,8 +1,5 @@
 import type { TFunction } from "i18next";
-import {
-  AI_AGENT_ERROR_CODES,
-  MAX_AI_AGENTS_PER_OWNER,
-} from "@repo/contracts";
+import { AI_AGENT_ERROR_CODES, MAX_AI_AGENTS_PER_OWNER } from "@repo/contracts";
 import { ApiRequestError } from "../../lib/apiClient";
 
 export type AiAgentErrorField = "handle" | "displayName" | null;
