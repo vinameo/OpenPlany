@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
+import { Notifications, notifications } from "@mantine/notifications";
 import type {
   AgentProjectScopeItemResponse,
   MyAiAgentResponse,
@@ -22,7 +23,7 @@ import { apiError, jsonResponse, mockFetch } from "../../test/fetchMock";
 import { AuthProvider } from "../auth/AuthProvider";
 import { makeWorkspace } from "../workspaces/test/workspaceFixtures";
 
-const workspaceMock = makeWorkspace({
+const acmeWorkspace = makeWorkspace({
   id: "ws-1",
   slug: "acme",
   name: "Acme Workspace",
@@ -30,12 +31,48 @@ const workspaceMock = makeWorkspace({
   permissions: ["workspace.members.view"],
 });
 
-function renderAppAt(initialPath: string) {
+function makeAgent(
+  overrides: Partial<MyAiAgentResponse> = {},
+): MyAiAgentResponse {
+  return {
+    id: "agent-1",
+    handle: "binh.coder-1",
+    displayName: "Binh Coder 1",
+    isActive: true,
+    deactivatedByAdmin: false,
+    enabledProjectCount: 0,
+    createdAt: "2026-12-10T00:00:00.000Z",
+    updatedAt: "2026-12-10T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeScope(
+  overrides: Partial<AgentProjectScopeItemResponse> = {},
+): AgentProjectScopeItemResponse {
+  return {
+    projectId: "proj-web",
+    projectIdentifier: "WEB",
+    projectName: "Web App",
+    workspaceId: "ws-1",
+    workspaceSlug: "acme",
+    workspaceName: "Acme Workspace",
+    ownerEffectiveRole: "admin",
+    isEnabled: true,
+    scopedRole: "contributor",
+    effectiveRole: "contributor",
+    blockedAt: null,
+    ...overrides,
+  };
+}
+
+function renderAppAt(initialPath: string, withNotifications = false) {
   const router = createMemoryRouter(appRoutes, {
     initialEntries: [initialPath],
   });
   render(
     <AppUiProvider>
+      {withNotifications && <Notifications />}
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>
@@ -48,10 +85,12 @@ afterEach(() => {
   cleanup();
   setLanguage("en");
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  notifications.clean();
 });
 
-describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
-  it("TC29 (en): navigates via Account menu -> AI Agents, pre-fills handle prefix from email, disables submit while in flight, clamps ceiling roles <= owner's effective role, and updates caches", async () => {
+describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
+  it("TC05 (en): renders App Shell, 3-stat strip, calm 2-column grid, loading, empty, error retry, and populated states", async () => {
     const binhSession = makeSession({
       user: {
         ...makeSession().user,
@@ -60,157 +99,130 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         displayName: "Binh Tran",
       },
     });
+    const studioWorkspace = makeWorkspace({
+      id: "ws-2",
+      slug: "studio",
+      name: "Studio",
+      role: "member",
+      permissions: [],
+    });
 
-    let agents: MyAiAgentResponse[] = [];
-    let scopes: AgentProjectScopeItemResponse[] = [
-      {
-        projectId: "proj-ops",
-        projectIdentifier: "OPS",
-        projectName: "Operations Hub",
-        workspaceId: "ws-1",
-        workspaceSlug: "acme",
-        workspaceName: "Acme Workspace",
-        ownerEffectiveRole: "commenter",
-        isEnabled: false,
-        scopedRole: null,
-        effectiveRole: null,
-        blockedAt: null,
-      },
+    const agents: MyAiAgentResponse[] = [
+      makeAgent({
+        id: "agent-1",
+        handle: "binh.coder-1",
+        displayName: "Coder One",
+      }),
+      makeAgent({
+        id: "agent-2",
+        handle: "binh.coder-2",
+        displayName: "Coder Two",
+        isActive: true,
+      }),
+      makeAgent({
+        id: "agent-3",
+        handle: "binh.reviewer",
+        displayName: "Reviewer",
+        isActive: false,
+      }),
     ];
-
-    let resolveCreate!: (res: Response) => void;
+    let failList = true;
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
       "GET /api/workspaces": () =>
         jsonResponse(200, {
-          workspaces: [workspaceMock],
-          lastWorkspaceSlug: workspaceMock.slug,
+          workspaces: [acmeWorkspace, studioWorkspace],
+          lastWorkspaceSlug: "acme",
         }),
-      "GET /api/workspaces/acme": () => jsonResponse(200, workspaceMock),
-      "GET /api/workspaces/acme/projects": () =>
-        jsonResponse(200, { projects: [], total: 0 }),
-      "GET /api/users/me/ai-agents": () =>
-        jsonResponse(200, { items: agents, maxQuota: 20 }),
-      "POST /api/users/me/ai-agents": (init) => {
-        const body = JSON.parse(String(init?.body)) as {
-          handle: string;
-          displayName: string;
-        };
-        const created: MyAiAgentResponse = {
-          id: "agent-1",
-          handle: body.handle,
-          displayName: body.displayName,
-          isActive: true,
-          deactivatedByAdmin: false,
-          enabledProjectCount: 0,
-          createdAt: "2026-12-10T00:00:00.000Z",
-          updatedAt: "2026-12-10T00:00:00.000Z",
-        };
-        agents = [created];
-        return new Promise<Response>((resolve) => {
-          resolveCreate = () => resolve(jsonResponse(201, created));
-        });
-      },
-      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
-        jsonResponse(200, { items: scopes }),
-      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": (init) => {
-        const body = JSON.parse(String(init?.body)) as {
-          scopedRole: "commenter" | "viewer";
-        };
-        const updated: AgentProjectScopeItemResponse = {
-          ...scopes[0]!,
-          isEnabled: true,
-          scopedRole: body.scopedRole,
-          effectiveRole: body.scopedRole,
-        };
-        scopes = [updated];
-        agents = [{ ...agents[0]!, enabledProjectCount: 1 }];
-        return jsonResponse(200, updated);
+      "GET /api/users/me/ai-agents": () => {
+        if (failList) return apiError(500, "INTERNAL_ERROR", "boom");
+        return jsonResponse(200, { items: agents, maxQuota: 20 });
       },
     });
 
-    const { router, user } = renderAppAt("/acme");
+    const { user } = renderAppAt("/ai-agents");
 
-    // Wait for WorkspaceChrome to finish mounting after WorkspaceLayout resolves
-    await screen.findByRole("button", {
-      name: "Switch workspace – Acme Workspace",
-    });
-
-    const accountButton = await screen.findByRole("button", {
-      name: "Account menu – Binh Tran",
-    });
-    await user.click(accountButton);
-
-    const aiAgentsMenuItem = await screen.findByRole("menuitem", {
-      name: "AI Agents",
-    });
-    await user.click(aiAgentsMenuItem);
-
-    expect(router.state.location.pathname).toBe("/ai-agents");
+    // Error state + App Shell + back link to last active workspace
     expect(
-      await screen.findByRole("heading", { level: 1, name: "AI Agents" }),
+      await screen.findByRole("button", {
+        name: "Switch workspace – Acme Workspace",
+      }),
     ).toBeInTheDocument();
-
-    // Empty state shown initially
-    expect(await screen.findByText("No AI agents yet")).toBeInTheDocument();
-
-    // Handle pre-populated with "binh-tran."
-    const handleInput = screen.getByLabelText("Handle");
-    expect(handleInput).toHaveValue("binh-tran.");
-
-    const displayNameInput = screen.getByLabelText("Display name");
-    await user.type(displayNameInput, "Binh Coder 1");
-    await user.type(handleInput, "coder-1");
-    expect(handleInput).toHaveValue("binh-tran.coder-1");
-
-    const submitButton = screen.getByRole("button", {
-      name: "Create AI agent",
+    const backLinks = screen.getAllByRole("link", {
+      name: "Back to workspace",
     });
-    await user.click(submitButton);
+    expect(backLinks.length).toBeGreaterThan(0);
+    for (const link of backLinks) {
+      expect(link).toHaveAttribute("href", "/acme");
+    }
+    expect(
+      await screen.findByText("Couldn't load your AI agents."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Active AI Agents")).toBeInTheDocument();
+    expect(screen.getByText("Computer Connection Keys")).toBeInTheDocument();
+    expect(screen.getByText("Operational Status")).toBeInTheDocument();
 
-    // Submit button disables while request is in flight
-    await waitFor(() => {
-      expect(submitButton).toBeDisabled();
-    });
+    failList = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    resolveCreate(new Response());
-
-    // Created agent renders @binh-tran.coder-1 with BOT badge
-    expect(await screen.findByText("@binh-tran.coder-1")).toBeInTheDocument();
-    expect(screen.getByText("BOT")).toBeInTheDocument();
-
-    // Ceiling role dropdown for OPS disables roles above Commenter (Project Admin & Contributor)
-    const roleSelect = await screen.findByLabelText("Agent role in OPS");
-    const adminOption = within(roleSelect).getByRole("option", {
-      name: "Project Admin",
-    });
-    const contributorOption = within(roleSelect).getByRole("option", {
-      name: "Contributor",
-    });
-    const commenterOption = within(roleSelect).getByRole("option", {
-      name: "Commenter",
-    });
-    const viewerOption = within(roleSelect).getByRole("option", {
-      name: "Viewer",
-    });
-
-    expect(adminOption).toBeDisabled();
-    expect(contributorOption).toBeDisabled();
-    expect(commenterOption).toBeEnabled();
-    expect(viewerOption).toBeEnabled();
-
-    // Enable project OPS
-    const scopeSwitch = screen.getByRole("switch", {
-      name: "Allow @binh-tran.coder-1 in OPS",
-    });
-    await user.click(scopeSwitch);
-
-    expect(await screen.findByText("Effective: Commenter")).toBeInTheDocument();
-    expect(await screen.findByText("1 active project")).toBeInTheDocument();
+    expect(await screen.findByText("2 / 3 · Max 20")).toBeInTheDocument();
+    expect(screen.getByText("Coder One")).toBeInTheDocument();
+    expect(screen.getByText("Coder Two")).toBeInTheDocument();
+    expect(screen.getByText("Reviewer")).toBeInTheDocument();
+    // Calm cards: no repeated BOT or green Active badges on active cards
+    expect(screen.queryByText("BOT")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Active", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Inactive")).toBeInTheDocument();
+    // Quick-add dashed card while below quota
+    expect(
+      screen.getByRole("button", { name: "Add new AI Agent" }),
+    ).toBeInTheDocument();
   });
 
-  it("TC29 (vi): renders Personal AI Agents page and creates an agent in Vietnamese", async () => {
+  it("TC05 (en): renders loading state and centered empty welcome card", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    let resolveAgents!: (response: Response) => void;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        new Promise<Response>((resolve) => {
+          resolveAgents = resolve;
+        }),
+    });
+
+    renderAppAt("/ai-agents");
+
+    expect(
+      await screen.findByRole("status", { name: "Loading your AI agents…" }),
+    ).toBeInTheDocument();
+
+    resolveAgents(jsonResponse(200, { items: [], maxQuota: 20 }));
+    expect(await screen.findByText("No AI agents yet")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add AI Agent" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create AI agent" }),
+    ).toBeInTheDocument();
+  });
+
+  it("TC05 (vi): renders Personal AI Agents page in Vietnamese", async () => {
     setLanguage("vi");
     const binhSession = makeSession({
       user: {
@@ -221,14 +233,220 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       },
     });
 
-    let agents: MyAiAgentResponse[] = [];
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [], maxQuota: 20 }),
+    });
+
+    renderAppAt("/ai-agents");
+
+    expect(
+      await screen.findByRole("heading", { name: "AI Agents của bạn" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bạn chưa có AI Agent nào")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Thêm AI Agent" }),
+    ).toBeInTheDocument();
+  });
+
+  it("TC06: with 0 workspaces and 20 agents, back link goes to / and header Add is disabled with no quick-add card", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agents = Array.from({ length: 20 }, (_, index) =>
+      makeAgent({
+        id: `agent-${index}`,
+        handle: `binh.agent-${index}`,
+        displayName: `Agent ${index}`,
+      }),
+    );
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, { workspaces: [], lastWorkspaceSlug: null }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: agents, maxQuota: 20 }),
+    });
+
+    renderAppAt("/ai-agents");
+
+    expect(await screen.findByText("20 / 20")).toBeInTheDocument();
+    const backLinks = screen.getAllByRole("link", {
+      name: "Back to workspace",
+    });
+    expect(backLinks.length).toBeGreaterThan(0);
+    for (const link of backLinks) {
+      expect(link).toHaveAttribute("href", "/");
+    }
+    expect(screen.getByRole("img", { name: "OpenPlany" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Switch workspace/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add AI Agent" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Add new AI Agent" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("TC07: Detail View renders back link, identity card, left keys slot, role descriptions, disabled roles, clamped and blocked notes", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agent = makeAgent({ id: "agent-1" });
+    const scopes: AgentProjectScopeItemResponse[] = [
+      makeScope({
+        projectId: "proj-web",
+        projectIdentifier: "WEB",
+        projectName: "Web App",
+        ownerEffectiveRole: "admin",
+        scopedRole: "contributor",
+        effectiveRole: "contributor",
+      }),
+      makeScope({
+        projectId: "proj-ops",
+        projectIdentifier: "OPS",
+        projectName: "Ops Hub",
+        ownerEffectiveRole: "viewer",
+        scopedRole: "contributor",
+        effectiveRole: "viewer",
+      }),
+      makeScope({
+        projectId: "proj-sec",
+        projectIdentifier: "SEC",
+        projectName: "Security",
+        ownerEffectiveRole: "admin",
+        scopedRole: "contributor",
+        effectiveRole: null,
+        blockedAt: "2026-12-10T01:00:00.000Z",
+      }),
+    ];
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
       "GET /api/workspaces": () =>
         jsonResponse(200, {
-          workspaces: [workspaceMock],
-          lastWorkspaceSlug: workspaceMock.slug,
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: scopes }),
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "Back to AI Agents" }),
+    ).toHaveAttribute("href", "/ai-agents");
+    expect(
+      screen.getByRole("heading", { name: "Binh Coder 1" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("@binh.coder-1")).toBeInTheDocument();
+    expect(
+      document.querySelector('[data-slot="agent-connection-keys"]'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Authorized Projects" }),
+    ).toBeInTheDocument();
+
+    const roleSelect = screen.getByRole("combobox", {
+      name: "Agent role in WEB",
+    });
+    const adminOption = within(roleSelect).getByRole("option", {
+      name: "Project Admin — Manage project",
+    });
+    const contributorOption = within(roleSelect).getByRole("option", {
+      name: "Contributor — Work & update items",
+    });
+    const commenterOption = within(roleSelect).getByRole("option", {
+      name: "Commenter — View & comment",
+    });
+    const viewerOption = within(roleSelect).getByRole("option", {
+      name: "Viewer — Read only",
+    });
+    expect(adminOption).toBeEnabled();
+    expect(contributorOption).toBeEnabled();
+    expect(commenterOption).toBeEnabled();
+    expect(viewerOption).toBeEnabled();
+
+    const opsSelect = screen.getByRole("combobox", {
+      name: "Agent role in OPS",
+    });
+    expect(
+      within(opsSelect).getByRole("option", {
+        name: "Contributor — Work & update items",
+      }),
+    ).toBeDisabled();
+    expect(
+      within(opsSelect).getByRole("option", {
+        name: "Project Admin — Manage project",
+      }),
+    ).toBeDisabled();
+    expect(
+      within(opsSelect).getByRole("option", {
+        name: "Viewer — Read only",
+      }),
+    ).toBeEnabled();
+
+    expect(
+      screen.getByText(
+        "Your project role is lower, so this agent is limited to Viewer.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Blocked by Project Admin")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This agent is blocked by a Project Admin in this project.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Agent role in SEC" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Remove @binh.coder-1 from SEC" }),
+    ).toBeDisabled();
+  });
+
+  it("TC08: CreateAiAgentModal has only displayName and @handle, auto-suggests, preserves manual edits, disables submit in flight, and updates the cache", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh.tran@openplany.dev",
+        displayName: "Binh Tran",
+      },
+    });
+    let agents: MyAiAgentResponse[] = [];
+    let resolveCreate!: (response: Response) => void;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
         }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: agents, maxQuota: 20 }),
@@ -237,41 +455,54 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
           handle: string;
           displayName: string;
         };
-        const created: MyAiAgentResponse = {
-          id: "agent-vi",
+        const created = makeAgent({
+          id: "agent-new",
           handle: body.handle,
           displayName: body.displayName,
-          isActive: true,
-          deactivatedByAdmin: false,
-          enabledProjectCount: 0,
-          createdAt: "2026-12-10T00:00:00.000Z",
-          updatedAt: "2026-12-10T00:00:00.000Z",
-        };
+        });
         agents = [created];
-        return jsonResponse(201, created);
+        return new Promise<Response>((resolve) => {
+          resolveCreate = () => resolve(jsonResponse(201, created));
+        });
       },
-      "GET /api/users/me/ai-agents/agent-vi/project-scopes": () =>
-        jsonResponse(200, { items: [] }),
     });
 
     const { user } = renderAppAt("/ai-agents");
+    await screen.findByText("No AI agents yet");
 
-    expect(
-      await screen.findByText("Bạn chưa có AI Agent nào"),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add AI Agent" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Display name")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Handle")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/project/i)).not.toBeInTheDocument();
 
-    const handleInput = screen.getByLabelText("Handle");
-    expect(handleInput).toHaveValue("binh-tran.");
+    await user.type(
+      within(dialog).getByLabelText("Display name"),
+      "Claude Code trên MacBook",
+    );
+    expect(within(dialog).getByLabelText("Handle")).toHaveValue(
+      "binh-tran.claude-code-tren-macbook",
+    );
 
-    await user.type(screen.getByLabelText("Tên hiển thị"), "Bình Coder 1");
-    await user.type(handleInput, "coder-1");
-    await user.click(screen.getByRole("button", { name: "Tạo AI Agent" }));
+    // Manual handle edit is kept on subsequent displayName typing
+    const handleInput = within(dialog).getByLabelText("Handle");
+    await user.clear(handleInput);
+    await user.type(handleInput, "binh-tran.custom");
+    await user.type(within(dialog).getByLabelText("Display name"), " 2");
+    expect(handleInput).toHaveValue("binh-tran.custom");
 
-    expect(await screen.findByText("@binh-tran.coder-1")).toBeInTheDocument();
-    expect(screen.getByText("BOT")).toBeInTheDocument();
+    const submit = within(dialog).getByRole("button", {
+      name: "Create AI agent",
+    });
+    await user.click(submit);
+    await waitFor(() => expect(submit).toBeDisabled());
+
+    resolveCreate(new Response());
+    expect(await screen.findByText("@binh-tran.custom")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("TC30: renders load error with retry, blocked project scope badge with disabled toggle, and branches form errors strictly on err.code", async () => {
+  it("TC09: create error branches strictly on err.code, keeps inputs, and clears inline handle error on edit", async () => {
     const binhSession = makeSession({
       user: {
         ...makeSession().user,
@@ -280,233 +511,67 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         displayName: "Binh",
       },
     });
-
-    let shouldFailList = true;
-    let nextCreateCode: "AGENT_HANDLE_TAKEN" | "AGENT_QUOTA_EXCEEDED" =
+    let nextCode: "AGENT_HANDLE_TAKEN" | "AGENT_QUOTA_EXCEEDED" =
       "AGENT_HANDLE_TAKEN";
-
-    const existingAgent: MyAiAgentResponse = {
-      id: "agent-existing",
-      handle: "binh.reviewer",
-      displayName: "Binh Reviewer",
-      isActive: true,
-      deactivatedByAdmin: false,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:00:00.000Z",
-      updatedAt: "2026-12-10T00:00:00.000Z",
-    };
-
-    const blockedScope: AgentProjectScopeItemResponse = {
-      projectId: "proj-ops",
-      projectIdentifier: "OPS",
-      projectName: "Operations Hub",
-      workspaceId: "ws-1",
-      workspaceSlug: "acme",
-      workspaceName: "Acme Workspace",
-      ownerEffectiveRole: "contributor",
-      isEnabled: true,
-      scopedRole: "contributor",
-      effectiveRole: null,
-      blockedAt: "2026-12-10T01:00:00.000Z",
-    };
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
       "GET /api/workspaces": () =>
         jsonResponse(200, {
-          workspaces: [workspaceMock],
-          lastWorkspaceSlug: workspaceMock.slug,
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
         }),
-      "GET /api/users/me/ai-agents": () => {
-        if (shouldFailList) {
-          return apiError(500, "INTERNAL_ERROR", "server exploded");
-        }
-        return jsonResponse(200, { items: [existingAgent], maxQuota: 20 });
-      },
-      "GET /api/users/me/ai-agents/agent-existing/project-scopes": () =>
-        jsonResponse(200, { items: [blockedScope] }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [], maxQuota: 20 }),
       "POST /api/users/me/ai-agents": () =>
-        // Even if err.message contains unrelated text, UI must branch on err.code (L18)
-        apiError(409, nextCreateCode, "raw backend string ignored"),
+        apiError(409, nextCode, "raw backend string ignored"),
     });
 
     const { user } = renderAppAt("/ai-agents");
+    await screen.findByText("No AI agents yet");
 
-    // 1. Query error state renders retry action (S1)
-    expect(
-      await screen.findByText("Couldn't load your AI agents."),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add AI Agent" }));
+    const dialog = await screen.findByRole("dialog");
+    const displayNameInput = within(dialog).getByLabelText("Display name");
+    const handleInput = within(dialog).getByLabelText("Handle");
 
-    shouldFailList = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-
-    // 2. Populated state + blocked scope row renders disabled toggle and "Blocked by Project Admin" badge
-    expect(await screen.findByText("@binh.reviewer")).toBeInTheDocument();
-    expect(
-      await screen.findByText("Blocked by Project Admin"),
-    ).toBeInTheDocument();
-
-    const blockedToggle = screen.getByRole("switch", {
-      name: "Allow @binh.reviewer in OPS",
-    });
-    expect(blockedToggle).toBeDisabled();
-    expect(screen.getByLabelText("Agent role in OPS")).toBeDisabled();
-
-    // 3. AGENT_HANDLE_TAKEN maps strictly by err.code
-    const handleInput = screen.getByLabelText("Handle");
-    const displayNameInput = screen.getByLabelText("Display name");
     await user.type(displayNameInput, "Binh Coder");
-    await user.type(handleInput, "coder-1");
-    await user.click(screen.getByRole("button", { name: "Create AI agent" }));
+    await user.clear(handleInput);
+    await user.type(handleInput, "binh.coder-x1");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create AI agent" }),
+    );
 
     expect(
-      await screen.findByText(
+      await within(dialog).findByText(
         "This @handle is already taken. Choose another one.",
       ),
     ).toBeInTheDocument();
+    // keep-input-on-error
+    expect(displayNameInput).toHaveValue("Binh Coder");
+    expect(handleInput).toHaveValue("binh.coder-x1");
 
-    // 4. AGENT_QUOTA_EXCEEDED maps strictly by err.code
-    nextCreateCode = "AGENT_QUOTA_EXCEEDED";
+    // error-clears-on-fix
     await user.type(handleInput, "2");
-    await user.click(screen.getByRole("button", { name: "Create AI agent" }));
-
     expect(
-      await screen.findByText("You've reached the limit of 20 AI agents."),
-    ).toBeInTheDocument();
-  });
-
-  it("R1.3, R1.4, R1.6: resets transient scope error & draft role when switching agents (with aria-pressed) and surfaces server VALIDATION_ERROR field messages", async () => {
-    const binhSession = makeSession({
-      user: {
-        ...makeSession().user,
-        id: "u-binh",
-        email: "binh@openplany.dev",
-        displayName: "Binh",
-      },
-    });
-
-    const agentOne: MyAiAgentResponse = {
-      id: "agent-1",
-      handle: "binh.coder-1",
-      displayName: "Binh Coder 1",
-      isActive: true,
-      deactivatedByAdmin: false,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:00:00.000Z",
-      updatedAt: "2026-12-10T00:00:00.000Z",
-    };
-    const agentTwo: MyAiAgentResponse = {
-      id: "agent-2",
-      handle: "binh.reviewer-2",
-      displayName: "Binh Reviewer 2",
-      isActive: true,
-      deactivatedByAdmin: false,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:01:00.000Z",
-      updatedAt: "2026-12-10T00:01:00.000Z",
-    };
-
-    const unenabledScope: AgentProjectScopeItemResponse = {
-      projectId: "proj-ops",
-      projectIdentifier: "OPS",
-      projectName: "Operations Hub",
-      workspaceId: "ws-1",
-      workspaceSlug: "acme",
-      workspaceName: "Acme Workspace",
-      ownerEffectiveRole: "contributor",
-      isEnabled: false,
-      scopedRole: null,
-      effectiveRole: null,
-      blockedAt: null,
-    };
-
-    mockFetch({
-      "GET /api/auth/session": () => jsonResponse(200, binhSession),
-      "GET /api/workspaces": () =>
-        jsonResponse(200, {
-          workspaces: [workspaceMock],
-          lastWorkspaceSlug: workspaceMock.slug,
-        }),
-      "GET /api/users/me/ai-agents": () =>
-        jsonResponse(200, { items: [agentOne, agentTwo], maxQuota: 20 }),
-      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
-        jsonResponse(200, { items: [unenabledScope] }),
-      "GET /api/users/me/ai-agents/agent-2/project-scopes": () =>
-        jsonResponse(200, { items: [unenabledScope] }),
-      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": () =>
-        apiError(
-          422,
-          "AGENT_SCOPE_EXCEEDS_OWNER_ROLE",
-          "ignored raw backend string",
-        ),
-      "POST /api/users/me/ai-agents": () =>
-        apiError(400, "VALIDATION_ERROR", "Validation failed", {
-          fields: {
-            displayName: "Server-localized displayName length error",
-          },
-        }),
-    });
-
-    const { user } = renderAppAt("/ai-agents");
-
-    const agentOneBtn = await screen.findByRole("button", {
-      name: /@binh\.coder-1/i,
-    });
-    const agentTwoBtn = screen.getByRole("button", {
-      name: /@binh\.reviewer-2/i,
-    });
-
-    // R1.6: aria-pressed reflects active selection
-    expect(agentOneBtn).toHaveAttribute("aria-pressed", "true");
-    expect(agentTwoBtn).toHaveAttribute("aria-pressed", "false");
-
-    // Pick draft role "viewer" and trigger a scope error on agent-1
-    const roleSelect = await screen.findByLabelText("Agent role in OPS");
-    expect(roleSelect).toHaveValue("contributor");
-    await user.selectOptions(roleSelect, "viewer");
-    expect(roleSelect).toHaveValue("viewer");
-
-    const toggleOne = screen.getByRole("switch", {
-      name: "Allow @binh.coder-1 in OPS",
-    });
-    await user.click(toggleOne);
-
-    expect(
-      await screen.findByText(
-        "You can't grant an AI agent a higher role than your own project role.",
-      ),
-    ).toBeInTheDocument();
-
-    // R1.3: Switching to agent-2 remounts AgentProjectScopesPanel via key={selectedAgent.id}, clearing draftRole and scopeError
-    await user.click(agentTwoBtn);
-    expect(agentOneBtn).toHaveAttribute("aria-pressed", "false");
-    expect(agentTwoBtn).toHaveAttribute("aria-pressed", "true");
-
-    expect(
-      await screen.findByRole("heading", {
-        name: "Project access for @binh.reviewer-2",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        "You can't grant an AI agent a higher role than your own project role.",
+      within(dialog).queryByText(
+        "This @handle is already taken. Choose another one.",
       ),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Agent role in OPS")).toHaveValue(
-      "contributor",
+
+    nextCode = "AGENT_QUOTA_EXCEEDED";
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create AI agent" }),
     );
-
-    // R1.4: VALIDATION_ERROR surfaces server-localized err.fields.displayName message
-    await user.type(screen.getByLabelText("Handle"), "triage-3");
-    await user.type(screen.getByLabelText("Display name"), "Valid Local Name");
-    await user.click(screen.getByRole("button", { name: "Create AI agent" }));
-
     expect(
-      await screen.findByText("Server-localized displayName length error"),
+      await within(dialog).findByText(
+        "You've reached the limit of 20 AI agents.",
+      ),
     ).toBeInTheDocument();
+    expect(displayNameInput).toHaveValue("Binh Coder");
   });
 
-  it("R2.1 (TC29): enabling a disabled scope with a stale persisted role applies the drafted role without an intermediate stale-role write", async () => {
+  it("TC10: Pause Agent emits an immediate undoable Toast and Undo sends inverse PATCH restoring UI state", async () => {
     const binhSession = makeSession({
       user: {
         ...makeSession().user,
@@ -515,52 +580,113 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         displayName: "Binh",
       },
     });
-
-    const existingAgent: MyAiAgentResponse = {
-      id: "agent-1",
-      handle: "binh.coder-1",
-      displayName: "Binh Coder 1",
-      isActive: true,
-      deactivatedByAdmin: false,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:00:00.000Z",
-      updatedAt: "2026-12-10T00:00:00.000Z",
-    };
-
-    // The scope was previously enabled at "contributor", then disabled:
-    // the persisted row still carries that stale role.
-    let scope: AgentProjectScopeItemResponse = {
-      projectId: "proj-ops",
-      projectIdentifier: "OPS",
-      projectName: "Operations Hub",
-      workspaceId: "ws-1",
-      workspaceSlug: "acme",
-      workspaceName: "Acme Workspace",
-      ownerEffectiveRole: "contributor",
-      isEnabled: false,
-      scopedRole: "contributor",
-      effectiveRole: null,
-      blockedAt: null,
-    };
-
-    const upsertBodies: { scopedRole: ProjectRole }[] = [];
+    let agent = makeAgent({ id: "agent-1", isActive: true });
+    const patchBodies: { isActive?: boolean; displayName?: string }[] = [];
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
       "GET /api/workspaces": () =>
         jsonResponse(200, {
-          workspaces: [workspaceMock],
-          lastWorkspaceSlug: workspaceMock.slug,
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
         }),
       "GET /api/users/me/ai-agents": () =>
-        jsonResponse(200, { items: [existingAgent], maxQuota: 20 }),
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: [] }),
+      "PATCH /api/users/me/ai-agents/agent-1": (init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          isActive?: boolean;
+          displayName?: string;
+        };
+        patchBodies.push(body);
+        agent = { ...agent, ...body };
+        return jsonResponse(200, agent);
+      },
+    });
+
+    const showSpy = vi.spyOn(notifications, "show");
+    const { user } = renderAppAt("/ai-agents", true);
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
+
+    const pauseButton = await screen.findByRole("button", {
+      name: "Pause Agent",
+    });
+    await user.click(pauseButton);
+
+    expect(patchBodies).toEqual([{ isActive: false }]);
+    expect(showSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "ai-agent-undo",
+        autoClose: 4500,
+      }),
+    );
+    showSpy.mockRestore();
+    const undoButton = await screen.findByRole("button", { name: "Undo" });
+    expect(screen.getByText("Paused @binh.coder-1")).toBeInTheDocument();
+
+    await user.click(undoButton);
+    await waitFor(() =>
+      expect(patchBodies).toEqual([{ isActive: false }, { isActive: true }]),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Pause Agent" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Undo" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("TC10: Remove project emits immediate undoable Toast and Undo sends inverse PUT restoring the scope", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agent = makeAgent({ id: "agent-1" });
+    let scope = makeScope({
+      projectId: "proj-web",
+      projectIdentifier: "WEB",
+      ownerEffectiveRole: "admin",
+      scopedRole: "contributor",
+      effectiveRole: "contributor",
+      isEnabled: true,
+    });
+    const putBodies: { scopedRole: ProjectRole }[] = [];
+    let deleteCalls = 0;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
       "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
         jsonResponse(200, { items: [scope] }),
-      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": (init) => {
+      "DELETE /api/users/me/ai-agents/agent-1/project-scopes/proj-web": () => {
+        deleteCalls += 1;
+        scope = {
+          ...scope,
+          isEnabled: false,
+          effectiveRole: null,
+        };
+        return jsonResponse(200, scope);
+      },
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-web": (init) => {
         const body = JSON.parse(String(init?.body)) as {
           scopedRole: ProjectRole;
         };
-        upsertBodies.push(body);
+        putBodies.push(body);
         scope = {
           ...scope,
           isEnabled: true,
@@ -571,29 +697,33 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
       },
     });
 
-    const { user } = renderAppAt("/ai-agents");
-
-    // The disabled scope shows the stale persisted role.
-    const roleSelect = await screen.findByLabelText("Agent role in OPS");
-    expect(roleSelect).toHaveValue("contributor");
-
-    // Drafting a lower role keeps it visible — no revert to the stale role —
-    // and persists nothing while the scope stays disabled.
-    await user.selectOptions(roleSelect, "viewer");
-    expect(roleSelect).toHaveValue("viewer");
-    expect(upsertBodies).toEqual([]);
-
-    // Enabling sends exactly one upsert carrying the drafted role — never the
-    // stale "contributor" write in between.
+    const { user } = renderAppAt("/ai-agents", true);
     await user.click(
-      screen.getByRole("switch", { name: "Allow @binh.coder-1 in OPS" }),
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
     );
 
-    expect(await screen.findByText("Effective: Viewer")).toBeInTheDocument();
-    expect(upsertBodies).toEqual([{ scopedRole: "viewer" }]);
+    await screen.findByRole("combobox", { name: "Agent role in WEB" });
+    await user.click(
+      screen.getByRole("button", {
+        name: "Remove @binh.coder-1 from WEB",
+      }),
+    );
+
+    expect(deleteCalls).toBe(1);
+    expect(
+      await screen.findByText("Removed @binh.coder-1 from WEB"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(putBodies).toEqual([{ scopedRole: "contributor" }]),
+    );
+    expect(
+      await screen.findByRole("combobox", { name: "Agent role in WEB" }),
+    ).toBeInTheDocument();
   });
 
-  it("TC11: owner sees a held agent — reactivation control disabled with the admin-hold badge", async () => {
+  it("TC10: changing a project role emits an undoable Toast and Undo restores the previous role", async () => {
     const binhSession = makeSession({
       user: {
         ...makeSession().user,
@@ -602,44 +732,111 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         displayName: "Binh",
       },
     });
-
-    const heldAgent: MyAiAgentResponse = {
-      id: "agent-held",
-      handle: "binh.coder-1",
-      displayName: "Binh Coder 1",
-      isActive: false,
-      deactivatedByAdmin: true,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:00:00.000Z",
-      updatedAt: "2026-12-14T09:30:00.000Z",
-    };
+    const agent = makeAgent({ id: "agent-1" });
+    let scope = makeScope({
+      projectId: "proj-web",
+      projectIdentifier: "WEB",
+      ownerEffectiveRole: "admin",
+      scopedRole: "contributor",
+      effectiveRole: "contributor",
+      isEnabled: true,
+    });
+    const putBodies: { scopedRole: ProjectRole }[] = [];
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: [scope] }),
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-web": (init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          scopedRole: ProjectRole;
+        };
+        putBodies.push(body);
+        scope = {
+          ...scope,
+          scopedRole: body.scopedRole,
+          effectiveRole: body.scopedRole,
+        };
+        return jsonResponse(200, scope);
+      },
+    });
+
+    const { user } = renderAppAt("/ai-agents", true);
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
+
+    const roleSelect = await screen.findByRole("combobox", {
+      name: "Agent role in WEB",
+    });
+    await user.selectOptions(roleSelect, "viewer");
+
+    await waitFor(() => expect(putBodies).toEqual([{ scopedRole: "viewer" }]));
+    expect(
+      await screen.findByText("Changed @binh.coder-1's role in WEB"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(putBodies).toEqual([
+        { scopedRole: "viewer" },
+        { scopedRole: "contributor" },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: "Agent role in WEB" }),
+      ).toHaveValue("contributor"),
+    );
+  });
+
+  it("TC30/TC11: renders load error with retry and blocks reactivation for admin-held agents with badge", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const heldAgent = makeAgent({
+      id: "agent-held",
+      isActive: false,
+      deactivatedByAdmin: true,
+    });
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: [heldAgent], maxQuota: 20 }),
       "GET /api/users/me/ai-agents/agent-held/project-scopes": () =>
         jsonResponse(200, { items: [] }),
     });
 
-    renderAppAt("/ai-agents");
+    const { user } = renderAppAt("/ai-agents");
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
 
-    expect(await screen.findByText("@binh.coder-1")).toBeInTheDocument();
-
-    // The badge explains why reactivation is unavailable
     expect(
       await screen.findByText("Deactivated by Instance admin"),
     ).toBeInTheDocument();
-
-    // The control that would reactivate the agent is disabled
-    const activeSwitch = screen.getByRole("switch", {
-      name: "Enable binh.coder-1",
-    });
-    expect(activeSwitch).toBeDisabled();
-    expect(activeSwitch).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Resume Agent" })).toBeDisabled();
   });
 
-  it("TC11: stale view — reactivation returns 403 AGENT_DEACTIVATED_BY_ADMIN, page maps err.code and refreshes the agent", async () => {
+  it("TC11 stale view: 403 AGENT_DEACTIVATED_BY_ADMIN maps err.code and refreshes the agent hold state", async () => {
     const binhSession = makeSession({
       user: {
         ...makeSession().user,
@@ -648,33 +845,25 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
         displayName: "Binh",
       },
     });
-
-    // Stale view: the owner paused the agent before the admin hold landed,
-    // so the loaded row doesn't know about the hold yet.
-    let held = false;
-    const agent: MyAiAgentResponse = {
+    let agent = makeAgent({
       id: "agent-stale",
-      handle: "binh.coder-1",
-      displayName: "Binh Coder 1",
       isActive: false,
       deactivatedByAdmin: false,
-      enabledProjectCount: 0,
-      createdAt: "2026-12-10T00:00:00.000Z",
-      updatedAt: "2026-12-10T00:00:00.000Z",
-    };
+    });
 
     mockFetch({
       "GET /api/auth/session": () => jsonResponse(200, binhSession),
-      "GET /api/users/me/ai-agents": () =>
+      "GET /api/workspaces": () =>
         jsonResponse(200, {
-          items: [{ ...agent, deactivatedByAdmin: held }],
-          maxQuota: 20,
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
         }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
       "GET /api/users/me/ai-agents/agent-stale/project-scopes": () =>
         jsonResponse(200, { items: [] }),
       "PATCH /api/users/me/ai-agents/agent-stale": () => {
-        // The server knows about the hold even though the view was stale
-        held = true;
+        agent = { ...agent, deactivatedByAdmin: true };
         return apiError(
           403,
           "AGENT_DEACTIVATED_BY_ADMIN",
@@ -684,27 +873,73 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
     });
 
     const { user } = renderAppAt("/ai-agents");
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
 
-    // The stale view still offers reactivation
-    const activeSwitch = await screen.findByRole("switch", {
-      name: "Enable binh.coder-1",
+    const resumeButton = await screen.findByRole("button", {
+      name: "Resume Agent",
     });
-    expect(activeSwitch).toBeEnabled();
-    await user.click(activeSwitch);
+    expect(resumeButton).toBeEnabled();
+    await user.click(resumeButton);
 
-    // The specific message is chosen by err.code, never err.message
     expect(
       await screen.findByText(
         "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
       ),
     ).toBeInTheDocument();
-
-    // The agent is refreshed: the hold badge appears and the control disables
     expect(
       await screen.findByText("Deactivated by Instance admin"),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume Agent" })).toBeDisabled();
+  });
+
+  it("surfaces server VALIDATION_ERROR field messages and keeps inputs on error", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [], maxQuota: 20 }),
+      "POST /api/users/me/ai-agents": () =>
+        apiError(400, "VALIDATION_ERROR", "Validation failed", {
+          fields: {
+            displayName: "Server-localized displayName length error",
+          },
+        }),
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+    await screen.findByText("No AI agents yet");
+    await user.click(screen.getByRole("button", { name: "Add AI Agent" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("Display name"),
+      "Valid Local Name",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create AI agent" }),
+    );
+
     expect(
-      screen.getByRole("switch", { name: "Enable binh.coder-1" }),
-    ).toBeDisabled();
+      await within(dialog).findByText(
+        "Server-localized displayName length error",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Display name")).toHaveValue(
+      "Valid Local Name",
+    );
   });
 });
