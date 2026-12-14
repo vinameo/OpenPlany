@@ -1225,4 +1225,93 @@ export const en = {
     "errors.pageInvalid": "Enter a valid page number",
     "errors.genericSave": "Couldn't save changes. Please try again.",
   },
+  agentPat: {
+    "panel.title": "Computer Connection Keys",
+    "panel.count": "{{count}} / {{max}}",
+    "panel.createButton": "+ Create connection key",
+    "panel.createDisabledMax":
+      "Revoke an active key first — an AI agent can hold at most {{max}} active keys.",
+    "panel.createDisabledInactive":
+      "Activate this AI agent to create connection keys.",
+    "panel.emptyTitle": "No connection keys yet",
+    "panel.emptyDescription":
+      "Create a key so an AI tool on this computer can connect to OpenPlany as @{{handle}}.",
+    "panel.revokeButton": "Revoke",
+    "panel.revokeAriaLabel": "Revoke key {{name}} ({{prefix}})",
+    "panel.lastUsed": "Last used {{date}}",
+    "panel.lastUsedNever": "Never used",
+    "panel.expiresIn_one": "Expires in {{count}} day",
+    "panel.expiresIn_other": "Expires in {{count}} days",
+    "panel.archivedToggle_one": "View {{count}} archived key",
+    "panel.archivedToggle_other": "View {{count}} archived keys",
+    "panel.archivedHide": "Hide archived keys",
+    "panel.revokedByYou": "Revoked by you",
+    "panel.revokedByAdmin": "Emergency revoked by Instance admin",
+    "status.active": "Active",
+    "status.expiringSoon": "Expiring soon",
+    "status.expired": "Expired",
+    "status.revoked": "Revoked",
+    "modal.createTitle": "Create connection key",
+    "modal.nameLabel": "Device name",
+    "modal.namePlaceholder": "MacBook M3",
+    "modal.expirationLabel": "Expires in",
+    "modal.expirationOption_one": "{{count}} day",
+    "modal.expirationOption_other": "{{count}} days",
+    "modal.expirationRecommended": "Recommended",
+    "modal.reauthTitle": "Re-authentication",
+    "modal.reauthDescription":
+      "Enter your current password to confirm it's you.",
+    "modal.currentPasswordLabel": "Current password",
+    "modal.showPassword": "Show password",
+    "modal.hidePassword": "Hide password",
+    "modal.submitCreate": "Create key",
+    "modal.cancel": "Cancel",
+    "modal.step2Title": "Connect your AI tool",
+    "modal.oneTimeWarning":
+      "Copy the configuration now — OpenPlany will never show this key again.",
+    "modal.copyMcpButton": "Copy MCP configuration (JSON)",
+    "modal.copyMcpDone": "Copied MCP configuration",
+    "modal.rawToggle": "Or view raw op_pat_ key",
+    "modal.copyRawButton": "Copy raw key",
+    "modal.copyRawDone": "Copied raw key",
+    "modal.done": "Done",
+    "revoke.title": 'Revoke key "{{name}}"?',
+    "revoke.body":
+      "The key {{prefix}} stops working immediately. AI tools using it can't reconnect.",
+    "revoke.keep": "Keep",
+    "revoke.confirm": "Revoke key",
+    "revoke.successToast": 'Revoked key "{{name}}"',
+    "admin.leakedTitle": "Leaked key match",
+    "admin.leakedDescription":
+      "This leaked op_pat_ key is still active. Emergency revoke disconnects the AI tool using it immediately.",
+    "admin.deviceLabel": "Device",
+    "admin.agentLabel": "AI Agent",
+    "admin.sponsorLabel": "Sponsoring employee",
+    "admin.lastUsedIpLabel": "Last used IP",
+    "admin.emergencyRevokeButton": "Emergency Revoke",
+    "admin.emergencyRevokeTitle": 'Emergency revoke key "{{name}}"?',
+    "admin.emergencyRevokeBody":
+      "The key {{prefix}} stops working immediately. The sponsoring employee can create a replacement key.",
+    "admin.emergencyRevokeConfirm": "Emergency Revoke",
+    "admin.emergencyRevokedToast": 'Emergency revoked key "{{name}}"',
+    "errors.activeLimitReached":
+      "This AI agent already has {{max}} active connection keys. Revoke one first.",
+    "errors.agentInactive":
+      "This AI agent is inactive. Activate it before creating connection keys.",
+    "errors.patNotFound": "Connection key not found.",
+    "errors.prefixQueryTooShort":
+      "Enter at least {{min}} characters of the leaked op_pat_ key.",
+    "errors.nameRequired": "Enter a device name",
+    "errors.nameTooLong": "Device name must be {{max}} characters or fewer",
+    "errors.nameHiddenChars":
+      "Device name contains characters that aren't allowed",
+    "errors.expiresInDaysInvalid":
+      "Choose an expiration of {{min}} to {{max}} days",
+    "errors.currentPasswordRequired": "Enter your current password",
+    "errors.currentPasswordIncorrect": "Your current password is incorrect.",
+    "errors.tooManyPasswordAttempts_one":
+      "Too many incorrect passwords. Try again in {{count}} minute.",
+    "errors.tooManyPasswordAttempts_other":
+      "Too many incorrect passwords. Try again in {{count}} minutes.",
+  },
 } as const;
