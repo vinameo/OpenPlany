@@ -136,6 +136,19 @@ Run these from the repository root:
 
 To work on a single workspace, add a filter: `pnpm --filter @repo/api test:e2e`.
 
+### Device tests (Playwright)
+
+`apps/web/e2e/` runs the main user flows in real browsers on three devices: desktop Chrome (1440×900), iPhone 15 (WebKit) and Pixel 7 (Chrome). The tests start their own API on port 3101 and a production build of the web app on port 5174, against a throwaway `<db>_e2e` database that is reset on every run, so they don't touch `pnpm dev` or its data. They need PostgreSQL (`docker compose up -d postgres`) and `DATABASE_URL`, read from the environment or `apps/api/.env`.
+
+```bash
+pnpm --filter @repo/web test:e2e:install   # once: download Chromium and WebKit
+pnpm --filter @repo/web test:e2e           # all three devices
+pnpm --filter @repo/web test:e2e:iphone    # one device: desktop | iphone | android
+pnpm --filter @repo/web test:e2e:report    # open the last HTML report
+```
+
+On Linux, WebKit also needs system libraries: `sudo pnpm --filter @repo/web exec playwright install-deps webkit`. CI runs the three devices on every pull request as the **Device tests** check.
+
 ## 🗺 Roadmap
 
 - [x] Monorepo foundation: pnpm, Turborepo, NestJS API, React web app
