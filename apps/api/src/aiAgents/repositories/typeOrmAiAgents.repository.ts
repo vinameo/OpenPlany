@@ -55,6 +55,7 @@ function toMyAiAgentResponse(
     handle: row.username,
     displayName: row.displayName ?? '',
     isActive: row.isActive,
+    deactivatedByAdmin: row.adminDeactivatedAt !== null,
     enabledProjectCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -274,6 +275,11 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
             lastWorkspaceId: null,
             createdById: params.ownerUserId,
             ownerUserId: params.ownerUserId,
+            // Hold columns (Change 0005): explicit nulls so the strict
+            // `!== null` mapping reports deactivatedByAdmin: false for the
+            // freshly created agent (undefined would read as a hold).
+            adminDeactivatedAt: null,
+            adminDeactivatedById: null,
           });
 
           const saved = await manager.save(User, entity);
@@ -333,6 +339,13 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
         });
         if (!agent) {
           return { kind: 'not_found' };
+        }
+
+        // An Instance admin hold can only be lifted on the admin endpoint:
+        // refuse the whole write (displayName included) when the owner tries
+        // to reactivate a held agent (Change 0005).
+        if (params.isActive === true && agent.adminDeactivatedAt !== null) {
+          return { kind: 'admin_deactivated' };
         }
 
         const nextDisplayName = params.displayName ?? agent.displayName ?? '';

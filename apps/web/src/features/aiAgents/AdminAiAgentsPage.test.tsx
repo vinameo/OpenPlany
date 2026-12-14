@@ -1,11 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
 import type { AdminAiAgentResponse } from "@repo/contracts";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setLanguage } from "../../i18n";
+import { languageLocale, setLanguage } from "../../i18n";
 import { appRoutes } from "../../routes";
 import { makeSession } from "../../test/authFixtures";
 import { apiError, jsonResponse, mockFetch } from "../../test/fetchMock";
@@ -55,6 +55,7 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
         handle: "binh.coder-1",
         displayName: "Binh Coder 1",
         isActive: true,
+        adminDeactivatedAt: null,
         enabledProjectCount: 2,
         owner: {
           id: "u-binh",
@@ -71,6 +72,7 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
         handle: "linh.triage",
         displayName: "Linh Triage",
         isActive: true,
+        adminDeactivatedAt: null,
         enabledProjectCount: 1,
         owner: {
           id: "u-linh",
@@ -233,5 +235,91 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
       }),
     ).toBeInTheDocument();
     expect(nonAdminRouter.state.location.pathname).toBe("/");
+  });
+});
+
+describe("AdminAiAgentsPage admin hold — TC12", () => {
+  it("TC12: held agent shows 'Admin hold' with its time next to Activate, and Activate lifts the hold", async () => {
+    const adminSession = makeSession({
+      user: { ...makeSession().user, isInstanceAdmin: true },
+    });
+
+    const heldAt = "2026-12-14T09:30:00.000Z";
+    let agents: AdminAiAgentResponse[] = [
+      {
+        id: "agent-linh",
+        handle: "linh.triage",
+        displayName: "Linh Triage",
+        isActive: false,
+        adminDeactivatedAt: heldAt,
+        enabledProjectCount: 1,
+        owner: {
+          id: "u-linh",
+          displayName: "Linh Nguyen",
+          email: "linh@openplany.dev",
+          avatarUrl: null,
+          isActive: true,
+        },
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: heldAt,
+      },
+    ];
+
+    // The exact same formatter the page uses, so the expected string is
+    // deterministic regardless of locale or host timezone.
+    const holdFormatter = new Intl.DateTimeFormat(languageLocale(), {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const expectedHold = `Admin hold · ${holdFormatter.format(new Date(heldAt))}`;
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, adminSession),
+      "GET /api/admin/ai-agents": () =>
+        jsonResponse(200, {
+          items: agents,
+          total: agents.length,
+          page: 1,
+          pageSize: 25,
+        }),
+      "PATCH /api/admin/ai-agents/agent-linh/status": (init) => {
+        const body = JSON.parse(String(init?.body)) as { isActive: boolean };
+        agents = agents.map((a) =>
+          a.id === "agent-linh"
+            ? {
+                ...a,
+                isActive: body.isActive,
+                adminDeactivatedAt: body.isActive ? null : heldAt,
+              }
+            : a,
+        );
+        return jsonResponse(
+          200,
+          agents.find((a) => a.id === "agent-linh")!,
+        );
+      },
+    });
+
+    const { user } = renderAdminApp("/admin/ai-agents");
+
+    expect(await screen.findByText("@linh.triage")).toBeInTheDocument();
+
+    // The hold label with its time sits next to the Activate button
+    expect(await screen.findByText(expectedHold)).toBeInTheDocument();
+
+    // Activate lifts the hold: the label disappears and the agent is active
+    await user.click(
+      screen.getByRole("button", { name: "Activate @linh.triage" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Deactivate @linh.triage" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText(expectedHold)).not.toBeInTheDocument();
+    });
   });
 });

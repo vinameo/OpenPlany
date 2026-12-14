@@ -271,6 +271,11 @@ function OwnedAgentCard({ agent, selected, onSelect }: OwnedAgentCardProps) {
                   ? t("aiAgent:badge.active")
                   : t("aiAgent:badge.inactive")}
               </Badge>
+              {agent.deactivatedByAdmin && (
+                <Badge size="xs" variant="light" color="red">
+                  {t("aiAgent:badge.adminHold")}
+                </Badge>
+              )}
             </Group>
             <Group gap="sm" mt={4} wrap="wrap">
               <Text size="sm" fw={500}>
@@ -302,7 +307,7 @@ function OwnedAgentCard({ agent, selected, onSelect }: OwnedAgentCardProps) {
 
             <Switch
               checked={agent.isActive}
-              disabled={updateMutation.isPending}
+              disabled={agent.deactivatedByAdmin || updateMutation.isPending}
               aria-label={t("aiAgent:personal.activeSwitchLabel", {
                 handle: agent.handle,
               })}

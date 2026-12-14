@@ -19,7 +19,8 @@ export type UpdateOwnedAiAgentOutcome =
   | { kind: 'updated'; agent: MyAiAgentResponse }
   | { kind: 'owner_inactive' }
   | { kind: 'owner_is_bot' }
-  | { kind: 'not_found' };
+  | { kind: 'not_found' }
+  | { kind: 'admin_deactivated' };
 
 export type ListOwnedAiAgentsOutcome =
   | { kind: 'ok'; items: MyAiAgentResponse[] }

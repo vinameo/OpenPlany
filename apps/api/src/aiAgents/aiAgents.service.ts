@@ -141,6 +141,12 @@ export class AiAgentsService {
         throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
           key: 'aiAgent:errors.notFound',
         });
+      case 'admin_deactivated':
+        throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          'AGENT_DEACTIVATED_BY_ADMIN',
+          { key: 'aiAgent:errors.deactivatedByAdmin' },
+        );
       case 'updated':
         this.logger.log(
           `ai_agents.updated actorId=${actorId} agentId=${result.agent.id} isActive=${String(result.agent.isActive)} requestId=${requestId}`,

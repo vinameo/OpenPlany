@@ -28,6 +28,9 @@ function toAdminAiAgentResponse(
     handle: agent.username,
     displayName: agent.displayName ?? '',
     isActive: agent.isActive,
+    adminDeactivatedAt: agent.adminDeactivatedAt
+      ? agent.adminDeactivatedAt.toISOString()
+      : null,
     enabledProjectCount,
     owner: {
       id: owner.id,
@@ -172,16 +175,46 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
           return { kind: 'agent_not_found' };
         }
 
-        if (agent.isActive !== params.isActive) {
+        if (!params.isActive) {
+          // Admin deactivation is a sticky hold: always write is_active = false
+          // (even when the owner had already paused the agent) and stamp the
+          // hold once; an existing stamp is kept (Change 0005).
+          const unstamped = agent.adminDeactivatedAt === null;
           await manager.update(
             User,
             { id: agent.id },
             {
-              isActive: params.isActive,
+              isActive: false,
+              ...(unstamped
+                ? {
+                    adminDeactivatedAt: params.now,
+                    adminDeactivatedById: params.actorId,
+                  }
+                : {}),
               updatedAt: params.now,
             },
           );
-          agent.isActive = params.isActive;
+          agent.isActive = false;
+          if (unstamped) {
+            agent.adminDeactivatedAt = params.now;
+            agent.adminDeactivatedById = params.actorId;
+          }
+          agent.updatedAt = params.now;
+        } else if (!agent.isActive || agent.adminDeactivatedAt !== null) {
+          // Admin activation is the only way to clear the hold.
+          await manager.update(
+            User,
+            { id: agent.id },
+            {
+              isActive: true,
+              adminDeactivatedAt: null,
+              adminDeactivatedById: null,
+              updatedAt: params.now,
+            },
+          );
+          agent.isActive = true;
+          agent.adminDeactivatedAt = null;
+          agent.adminDeactivatedById = null;
           agent.updatedAt = params.now;
         }
 

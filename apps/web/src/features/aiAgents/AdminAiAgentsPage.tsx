@@ -134,6 +134,14 @@ export function AdminAiAgentsPage() {
     day: "numeric",
   });
 
+  const holdFormatter = new Intl.DateTimeFormat(languageLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
   async function handleToggleStatus(
     agent: AdminAiAgentResponse,
     nextActive: boolean,
@@ -307,37 +315,53 @@ export function AdminAiAgentsPage() {
                           </Text>
                         </Table.Td>
                         <Table.Td>
-                          {agent.isActive ? (
-                            <Button
-                              color="red"
-                              variant="light"
-                              size="xs"
-                              disabled={isPending}
-                              aria-label={t(
-                                "aiAgent:admin.deactivateAriaLabel",
-                                { handle: agent.handle },
-                              )}
-                              onClick={() =>
-                                void handleToggleStatus(agent, false)
-                              }
-                            >
-                              {t("aiAgent:admin.deactivateButton")}
-                            </Button>
-                          ) : (
-                            <Button
-                              variant="default"
-                              size="xs"
-                              disabled={isPending}
-                              aria-label={t("aiAgent:admin.activateAriaLabel", {
-                                handle: agent.handle,
-                              })}
-                              onClick={() =>
-                                void handleToggleStatus(agent, true)
-                              }
-                            >
-                              {t("aiAgent:admin.activateButton")}
-                            </Button>
-                          )}
+                          <Group gap="xs" wrap="nowrap" align="center">
+                            {agent.adminDeactivatedAt !== null && (
+                              <Text
+                                size="xs"
+                                c="red"
+                                className={classes.holdLabel}
+                              >
+                                {`${t("aiAgent:admin.adminHold")} · ${holdFormatter.format(
+                                  new Date(agent.adminDeactivatedAt),
+                                )}`}
+                              </Text>
+                            )}
+                            {agent.isActive ? (
+                              <Button
+                                color="red"
+                                variant="light"
+                                size="xs"
+                                disabled={isPending}
+                                aria-label={t(
+                                  "aiAgent:admin.deactivateAriaLabel",
+                                  { handle: agent.handle },
+                                )}
+                                onClick={() =>
+                                  void handleToggleStatus(agent, false)
+                                }
+                              >
+                                {t("aiAgent:admin.deactivateButton")}
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="default"
+                                size="xs"
+                                disabled={isPending}
+                                aria-label={t(
+                                  "aiAgent:admin.activateAriaLabel",
+                                  {
+                                    handle: agent.handle,
+                                  },
+                                )}
+                                onClick={() =>
+                                  void handleToggleStatus(agent, true)
+                                }
+                              >
+                                {t("aiAgent:admin.activateButton")}
+                              </Button>
+                            )}
+                          </Group>
                         </Table.Td>
                       </Table.Tr>
                     );
