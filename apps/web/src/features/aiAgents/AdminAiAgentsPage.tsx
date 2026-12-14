@@ -5,7 +5,6 @@ import {
   Button,
   Group,
   Loader,
-  NativeSelect,
   Pagination,
   Paper,
   Skeleton,
@@ -101,7 +100,7 @@ export function AdminAiAgentsPage() {
 
   if (authState.status === "loading") {
     return (
-      <AdminPageLayout maxWidth={1200}>
+      <AdminPageLayout maxWidth={1240}>
         <Stack gap="md">
           <Skeleton height={36} width={220} />
           <Skeleton height={320} />
@@ -127,12 +126,6 @@ export function AdminAiAgentsPage() {
       {total}
     </Badge>
   );
-
-  const dateFormatter = new Intl.DateTimeFormat(languageLocale(), {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 
   const holdFormatter = new Intl.DateTimeFormat(languageLocale(), {
     year: "numeric",
@@ -163,25 +156,19 @@ export function AdminAiAgentsPage() {
   const from = total === 0 ? 0 : (params.page - 1) * pageSize + 1;
   const to = Math.min(params.page * pageSize, total);
 
-  const statusOptions = [
-    { value: "all", label: t("aiAgent:admin.statusAll") },
-    { value: "active", label: t("aiAgent:admin.statusActive") },
-    { value: "inactive", label: t("aiAgent:admin.statusInactive") },
-  ];
-
   return (
     <AdminPageLayout
       title={t("aiAgent:admin.title")}
       subtitle={t("aiAgent:admin.subtitle")}
       badge={countBadge}
-      maxWidth={1200}
+      maxWidth={1240}
     >
       <div className={classes.container}>
         <div className={classes.toolbar}>
           <TextInput
             className={classes.searchInput}
             leftSection={<SearchIcon width={16} height={16} />}
-            placeholder={t("aiAgent:admin.searchPlaceholder")}
+            placeholder={t("aiAgent:admin.smartSearchPlaceholder")}
             aria-label={t("aiAgent:admin.searchAriaLabel")}
             value={params.search}
             onChange={(event) =>
@@ -193,19 +180,34 @@ export function AdminAiAgentsPage() {
             }
           />
 
-          <NativeSelect
-            className={classes.statusSelect}
+          <Group
+            gap="xs"
+            role="group"
             aria-label={t("aiAgent:admin.statusFilterLabel")}
-            value={params.status}
-            data={statusOptions}
-            onChange={(event) =>
-              updateParams({
-                ...params,
-                status: event.currentTarget.value as AdminAiAgentStatusFilter,
-                page: 1,
-              })
-            }
-          />
+          >
+            <Button
+              size="md"
+              radius="xl"
+              variant={params.status === "all" ? "light" : "default"}
+              aria-pressed={params.status === "all"}
+              onClick={() =>
+                updateParams({ ...params, status: "all", page: 1 })
+              }
+            >
+              {t("aiAgent:admin.statusAll")}
+            </Button>
+            <Button
+              size="md"
+              radius="xl"
+              variant={params.status === "inactive" ? "light" : "default"}
+              aria-pressed={params.status === "inactive"}
+              onClick={() =>
+                updateParams({ ...params, status: "inactive", page: 1 })
+              }
+            >
+              {t("aiAgent:admin.statusPaused")}
+            </Button>
+          </Group>
         </div>
 
         {actionError && (
@@ -275,9 +277,7 @@ export function AdminAiAgentsPage() {
                   <Table.Tr>
                     <Table.Th>{t("aiAgent:admin.colAgent")}</Table.Th>
                     <Table.Th>{t("aiAgent:admin.colSponsor")}</Table.Th>
-                    <Table.Th>{t("aiAgent:admin.colProjects")}</Table.Th>
                     <Table.Th>{t("aiAgent:admin.colStatus")}</Table.Th>
-                    <Table.Th>{t("aiAgent:admin.colCreated")}</Table.Th>
                     <Table.Th>{t("aiAgent:admin.colActions")}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -296,9 +296,6 @@ export function AdminAiAgentsPage() {
                           <AiAgentSponsorCell owner={agent.owner} />
                         </Table.Td>
                         <Table.Td>
-                          <Text size="sm">{agent.enabledProjectCount}</Text>
-                        </Table.Td>
-                        <Table.Td>
                           <Badge
                             size="sm"
                             variant="light"
@@ -308,11 +305,6 @@ export function AdminAiAgentsPage() {
                               ? t("aiAgent:badge.active")
                               : t("aiAgent:badge.inactive")}
                           </Badge>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm" c="dimmed">
-                            {dateFormatter.format(new Date(agent.createdAt))}
-                          </Text>
                         </Table.Td>
                         <Table.Td>
                           <Group gap="xs" wrap="nowrap" align="center">

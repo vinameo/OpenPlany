@@ -65,3 +65,147 @@
 .tableWrapper {
   overflow-x: auto;
 }
+
+.canvas {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.titleText {
+  min-width: 0;
+}
+
+.pageTitle {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.tabularNums {
+  font-variant-numeric: tabular-nums;
+}
+
+.overviewStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm);
+}
+
+@media (max-width: 767.98px) {
+  .overviewStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.agentGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-md);
+}
+
+@media (max-width: 859.98px) {
+  .agentGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.agentCardButton {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.agentIconBox,
+.agentIconBoxCompact,
+.emptyIconBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--mantine-color-gray-light);
+  color: var(--mantine-color-text);
+  border-radius: var(--mantine-radius-md);
+}
+
+.agentIconBox {
+  width: 44px;
+  height: 44px;
+}
+
+.agentIconBoxCompact {
+  width: 36px;
+  height: 36px;
+}
+
+.emptyIconBox {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.identityText {
+  min-width: 0;
+}
+
+.identityName {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.emptyCard {
+  padding-top: 48px;
+  padding-bottom: 48px;
+}
+
+.quickAddCard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  padding: var(--mantine-spacing-md);
+  border: 1px dashed var(--app-color-border);
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-color-text);
+  transition: border-color 120ms ease;
+}
+
+.quickAddCard:hover {
+  border-color: var(--mantine-color-gray-5);
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-lg);
+  align-items: start;
+}
+
+@media (max-width: 1079.98px) {
+  .detailGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.addProjectPanel {
+  border: 1px solid var(--app-color-border);
+  border-radius: var(--mantine-radius-md);
+  padding: var(--mantine-spacing-sm);
+  background-color: var(--mantine-color-gray-light);
+}
+
+.addProjectRow {
+  padding-bottom: var(--mantine-spacing-xs);
+  border-bottom: 1px solid var(--app-color-border);
+}
+
+.addProjectRow:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.scopeNote {
+  width: 100%;
+}

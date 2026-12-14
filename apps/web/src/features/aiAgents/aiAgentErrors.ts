@@ -1,8 +1,34 @@
 import type { TFunction } from "i18next";
-import { AI_AGENT_ERROR_CODES, MAX_AI_AGENTS_PER_OWNER } from "@repo/contracts";
+import {
+  AI_AGENT_DISPLAY_NAME_MAX,
+  AI_AGENT_ERROR_CODES,
+  isValidAiAgentDisplayName,
+  MAX_AI_AGENTS_PER_OWNER,
+  normalizeAiAgentDisplayName,
+} from "@repo/contracts";
 import { ApiRequestError } from "../../lib/apiClient";
 
 export type AiAgentErrorField = "handle" | "displayName" | null;
+
+/** Client-side validation for a personal AI agent display name (L9). */
+export function aiAgentDisplayNameError(
+  t: TFunction,
+  raw: string,
+): string | null {
+  const normalized = normalizeAiAgentDisplayName(raw);
+  if (normalized.length === 0) {
+    return t("aiAgent:errors.displayNameRequired");
+  }
+  if (normalized.length > AI_AGENT_DISPLAY_NAME_MAX) {
+    return t("aiAgent:errors.displayNameTooLong", {
+      max: AI_AGENT_DISPLAY_NAME_MAX,
+    });
+  }
+  if (!isValidAiAgentDisplayName(raw)) {
+    return t("aiAgent:errors.displayNameHiddenChars");
+  }
+  return null;
+}
 
 export interface MappedAiAgentError {
   field: AiAgentErrorField;

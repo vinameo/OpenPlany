@@ -12,6 +12,7 @@ import { useCurrentWorkspace } from "../workspaces/currentWorkspace/useCurrentWo
 import { BotIcon } from "../workspaces/icons";
 import { AiAgentIdentityCell, AiAgentSponsorCell } from "./AiAgentCells";
 import { mapAiAgentMutationError } from "./aiAgentErrors";
+import { showAiAgentUndoNotification } from "./aiAgentNotifications";
 import {
   useProjectAiAgentsQuery,
   useSetProjectAiAgentBlockMutation,
@@ -99,6 +100,26 @@ export function ProjectAiAgentsSettingsPage() {
         agentId: item.agentId,
         blocked,
       });
+      showAiAgentUndoNotification({
+        message: t(
+          blocked
+            ? "aiAgent:project.blockedNotification"
+            : "aiAgent:project.unblockedNotification",
+          { handle: item.handle },
+        ),
+        undoLabel: t("aiAgent:undo.action"),
+        onUndo: async () => {
+          try {
+            await blockMutation.mutateAsync({
+              agentId: item.agentId,
+              blocked: !blocked,
+            });
+          } catch (err: unknown) {
+            setActionError(mapAiAgentMutationError(err, t).message);
+            throw err;
+          }
+        },
+      });
     } catch (err: unknown) {
       setActionError(mapAiAgentMutationError(err, t).message);
     } finally {
@@ -126,114 +147,115 @@ export function ProjectAiAgentsSettingsPage() {
         retryLabel={t("common:actions.tryAgain")}
         onRetry={() => void agentsQuery.refetch()}
       >
-        <Stack gap="md">
-          <Text size="sm" c="dimmed">
-            {t("aiAgent:project.description")}
-          </Text>
+        <div className={classes.canvas}>
+          <Stack gap="md">
+            <Text size="sm" c="dimmed">
+              {t("aiAgent:project.description")}
+            </Text>
 
-          {actionError && (
-            <Alert color="red" role="alert">
-              {actionError}
-            </Alert>
-          )}
+            {actionError && (
+              <Alert color="red" role="alert">
+                {actionError}
+              </Alert>
+            )}
 
-          {items.length === 0 ? (
-            <Paper withBorder p="xl" radius="md">
-              <Stack gap={4} align="center">
-                <Text fw={600}>{t("aiAgent:project.emptyTitle")}</Text>
-                <Text size="sm" c="dimmed" ta="center">
-                  {t("aiAgent:project.emptyDescription")}
-                </Text>
-              </Stack>
-            </Paper>
-          ) : (
-            <Paper withBorder radius="md" className={classes.tableWrapper}>
-              <Table
-                verticalSpacing="sm"
-                horizontalSpacing="md"
-                aria-label={t("aiAgent:project.tableAriaLabel")}
-              >
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>{t("aiAgent:project.colAgent")}</Table.Th>
-                    <Table.Th>{t("aiAgent:project.colSponsor")}</Table.Th>
-                    <Table.Th>{t("aiAgent:project.colRole")}</Table.Th>
-                    <Table.Th>{t("aiAgent:project.colStatus")}</Table.Th>
-                    {canManage && (
+            {items.length === 0 ? (
+              <Paper withBorder p="xl" radius="md">
+                <Stack gap={4} align="center">
+                  <Text fw={600}>{t("aiAgent:project.emptyTitle")}</Text>
+                  <Text size="sm" c="dimmed" ta="center">
+                    {t("aiAgent:project.emptyDescription")}
+                  </Text>
+                </Stack>
+              </Paper>
+            ) : (
+              <Paper withBorder radius="md" className={classes.tableWrapper}>
+                <Table
+                  verticalSpacing="sm"
+                  horizontalSpacing="md"
+                  aria-label={t("aiAgent:project.tableAriaLabel")}
+                >
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>{t("aiAgent:project.colAgent")}</Table.Th>
+                      <Table.Th>{t("aiAgent:project.colSponsor")}</Table.Th>
+                      <Table.Th>{t("aiAgent:project.colRole")}</Table.Th>
                       <Table.Th>{t("aiAgent:project.colActions")}</Table.Th>
-                    )}
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {items.map((item) => {
-                    const isBlocked = item.blockedAt !== null;
-                    const isPending = pendingAgentId === item.agentId;
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {items.map((item) => {
+                      const isBlocked = item.blockedAt !== null;
+                      const isPending = pendingAgentId === item.agentId;
 
-                    return (
-                      <Table.Tr key={item.agentId}>
-                        <Table.Td>
-                          <AiAgentIdentityCell
-                            handle={item.handle}
-                            displayName={item.displayName}
-                          />
-                        </Table.Td>
-                        <Table.Td>
-                          <AiAgentSponsorCell owner={item.owner} />
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm">
-                            {item.effectiveRole
-                              ? PROJECT_ROLE_LABELS[item.effectiveRole]
-                              : "—"}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td>
-                          {renderProjectAgentStatusBadge(item, statusLabels)}
-                        </Table.Td>
-                        {canManage && (
+                      return (
+                        <Table.Tr key={item.agentId}>
                           <Table.Td>
-                            {isBlocked ? (
-                              <Button
-                                variant="default"
-                                size="xs"
-                                disabled={isPending}
-                                aria-label={t(
-                                  "aiAgent:project.unblockAriaLabel",
-                                  { handle: item.handle },
-                                )}
-                                onClick={() =>
-                                  void handleToggleBlock(item, false)
-                                }
-                              >
-                                {t("aiAgent:project.unblockButton")}
-                              </Button>
-                            ) : (
-                              <Button
-                                color="red"
-                                variant="light"
-                                size="xs"
-                                disabled={isPending}
-                                aria-label={t(
-                                  "aiAgent:project.blockAriaLabel",
-                                  { handle: item.handle },
-                                )}
-                                onClick={() =>
-                                  void handleToggleBlock(item, true)
-                                }
-                              >
-                                {t("aiAgent:project.blockButton")}
-                              </Button>
-                            )}
+                            <Stack gap={4}>
+                              <AiAgentIdentityCell
+                                handle={item.handle}
+                                displayName={item.displayName}
+                              />
+                              {renderProjectAgentStatusBadge(
+                                item,
+                                statusLabels,
+                              )}
+                            </Stack>
                           </Table.Td>
-                        )}
-                      </Table.Tr>
-                    );
-                  })}
-                </Table.Tbody>
-              </Table>
-            </Paper>
-          )}
-        </Stack>
+                          <Table.Td>
+                            <AiAgentSponsorCell owner={item.owner} />
+                          </Table.Td>
+                          <Table.Td>
+                            <Text size="sm">
+                              {item.effectiveRole
+                                ? PROJECT_ROLE_LABELS[item.effectiveRole]
+                                : "—"}
+                            </Text>
+                          </Table.Td>
+                          <Table.Td>
+                            {canManage &&
+                              (isBlocked ? (
+                                <Button
+                                  variant="default"
+                                  size="xs"
+                                  disabled={isPending}
+                                  aria-label={t(
+                                    "aiAgent:project.unblockAriaLabel",
+                                    { handle: item.handle },
+                                  )}
+                                  onClick={() =>
+                                    void handleToggleBlock(item, false)
+                                  }
+                                >
+                                  {t("aiAgent:project.unblockButton")}
+                                </Button>
+                              ) : (
+                                <Button
+                                  color="red"
+                                  variant="light"
+                                  size="xs"
+                                  disabled={isPending}
+                                  aria-label={t(
+                                    "aiAgent:project.blockAriaLabel",
+                                    { handle: item.handle },
+                                  )}
+                                  onClick={() =>
+                                    void handleToggleBlock(item, true)
+                                  }
+                                >
+                                  {t("aiAgent:project.blockButton")}
+                                </Button>
+                              ))}
+                          </Table.Td>
+                        </Table.Tr>
+                      );
+                    })}
+                  </Table.Tbody>
+                </Table>
+              </Paper>
+            )}
+          </Stack>
+        </div>
       </SettingsSectionFrame>
     </>
   );

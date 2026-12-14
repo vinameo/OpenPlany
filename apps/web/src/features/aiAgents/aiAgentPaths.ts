@@ -3,6 +3,10 @@ import type { AdminAiAgentListQuery } from "@repo/contracts";
 export const AI_AGENTS_PATH = "/ai-agents";
 export const ADMIN_AI_AGENTS_PATH = "/admin/ai-agents";
 
+export function aiAgentDetailPath(agentId: string): string {
+  return `${AI_AGENTS_PATH}/${encodeURIComponent(agentId)}`;
+}
+
 export const MY_AI_AGENTS_API_PATH = "/api/users/me/ai-agents";
 
 export function myAiAgentApiPath(agentId: string): string {

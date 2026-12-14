@@ -1,3 +1,9 @@
+.headerActions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .breadcrumbNav {
   min-width: 0;
   max-width: 100%;

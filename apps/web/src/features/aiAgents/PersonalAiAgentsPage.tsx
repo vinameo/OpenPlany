@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   Badge,
@@ -7,354 +7,80 @@ import {
   Loader,
   Paper,
   Stack,
-  Switch,
   Text,
-  TextInput,
   Title,
   UnstyledButton,
 } from "@mantine/core";
+import { Link, useNavigate, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import {
-  AI_AGENT_DISPLAY_NAME_MAX,
-  isValidAiAgentDisplayName,
   MAX_AI_AGENTS_PER_OWNER,
-  normalizeAiAgentDisplayName,
-  suggestAiAgentHandlePrefix,
-  validateAiAgentHandle,
   type MyAiAgentResponse,
 } from "@repo/contracts";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
-import { AdminPageLayout } from "../admin/AdminPageLayout";
+import { AppHeader } from "../layout/AppHeader";
 import { useAuth } from "../auth/useAuth";
-import { AgentProjectScopesPanel } from "./AgentProjectScopesPanel";
-import { mapAiAgentMutationError } from "./aiAgentErrors";
-import {
-  useCreateMyAiAgentMutation,
-  useMyAiAgentsQuery,
-  useUpdateMyAiAgentMutation,
-} from "./api/aiAgentQueries";
+import { HOME_PATH } from "../auth/sessionDestination";
+import { ProfileModal } from "../profile/ProfileModal";
+import { ChangeMyPasswordModal } from "../profile/password/ChangeMyPasswordModal";
+import { SettingsLayoutFrame } from "../settings/SettingsLayoutFrame";
+import { SettingsSectionFrame } from "../settings/SettingsSectionFrame";
+import { WorkspaceFrame } from "../workspaces/shell/WorkspaceFrame";
+import { workspacePath } from "../workspaces/workspacePaths";
+import { BotIcon, PlusIcon } from "../workspaces/icons";
+import { useWorkspaces } from "../workspaces/useWorkspaces";
+import { AccountMobileNav, AccountSidebar } from "./AccountSidebar";
+import { AgentDetailView } from "./AgentDetailView";
+import { CreateAiAgentModal } from "./CreateAiAgentModal";
+import { useMyAiAgentsQuery } from "./api/aiAgentQueries";
+import { aiAgentDetailPath, AI_AGENTS_PATH } from "./aiAgentPaths";
 import classes from "./PersonalAiAgentsPage.module.css";
-
-interface CreateAiAgentFormCardProps {
-  suggestedPrefix: string;
-  onCreated: (agentId: string) => void;
-}
-
-function CreateAiAgentFormCard({
-  suggestedPrefix,
-  onCreated,
-}: CreateAiAgentFormCardProps) {
-  const { t } = useTranslation();
-  const createMutation = useCreateMyAiAgentMutation();
-
-  const [handle, setHandle] = useState(suggestedPrefix);
-  const [displayName, setDisplayName] = useState("");
-  const [handleError, setHandleError] = useState<string | null>(null);
-  const [displayNameError, setDisplayNameError] = useState<string | null>(null);
-  const [formAlert, setFormAlert] = useState<string | null>(null);
-
-  const exampleSuffix = "coder-1";
-  const defaultPrefix = "name.";
-  const exampleHandle = `${suggestedPrefix || defaultPrefix}${exampleSuffix}`;
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setHandleError(null);
-    setDisplayNameError(null);
-    setFormAlert(null);
-
-    let hasClientError = false;
-    const trimmedHandle = handle.trim();
-    const handleCheck = validateAiAgentHandle(trimmedHandle);
-    if (trimmedHandle.length === 0) {
-      setHandleError(t("aiAgent:errors.handleRequired"));
-      hasClientError = true;
-    } else if (!handleCheck.ok) {
-      setHandleError(t("aiAgent:errors.handleInvalid"));
-      hasClientError = true;
-    }
-
-    const normalizedName = normalizeAiAgentDisplayName(displayName);
-    if (normalizedName.length === 0) {
-      setDisplayNameError(t("aiAgent:errors.displayNameRequired"));
-      hasClientError = true;
-    } else if (normalizedName.length > AI_AGENT_DISPLAY_NAME_MAX) {
-      setDisplayNameError(
-        t("aiAgent:errors.displayNameTooLong", {
-          max: AI_AGENT_DISPLAY_NAME_MAX,
-        }),
-      );
-      hasClientError = true;
-    } else if (!isValidAiAgentDisplayName(displayName)) {
-      setDisplayNameError(t("aiAgent:errors.displayNameHiddenChars"));
-      hasClientError = true;
-    }
-
-    if (hasClientError || !handleCheck.ok) {
-      return;
-    }
-
-    try {
-      const created = await createMutation.mutateAsync({
-        handle: handleCheck.handle,
-        displayName: normalizedName,
-      });
-      setHandle(suggestedPrefix);
-      setDisplayName("");
-      onCreated(created.id);
-    } catch (err: unknown) {
-      const mapped = mapAiAgentMutationError(err, t);
-      if (mapped.field === "handle") {
-        setHandleError(mapped.message);
-      } else if (mapped.field === "displayName") {
-        setDisplayNameError(mapped.message);
-      } else {
-        setFormAlert(mapped.message);
-      }
-    }
-  }
-
-  return (
-    <Paper withBorder p="lg" radius="md">
-      <form onSubmit={(event) => void handleSubmit(event)} noValidate>
-        <Stack gap="sm">
-          <Title order={2} size="h4">
-            {t("aiAgent:personal.createTitle")}
-          </Title>
-
-          {formAlert && (
-            <Alert color="red" role="alert">
-              {formAlert}
-            </Alert>
-          )}
-
-          <Group align="flex-start" grow wrap="wrap">
-            <TextInput
-              label={t("aiAgent:personal.handleLabel")}
-              description={t("aiAgent:personal.handleDescription", {
-                example: exampleHandle,
-              })}
-              placeholder={t("aiAgent:personal.handlePlaceholder")}
-              leftSection="@"
-              value={handle}
-              onChange={(event) => {
-                setHandle(event.currentTarget.value);
-                if (handleError) setHandleError(null);
-              }}
-              error={handleError}
-              disabled={createMutation.isPending}
-            />
-
-            <TextInput
-              label={t("aiAgent:personal.displayNameLabel")}
-              placeholder={t("aiAgent:personal.displayNamePlaceholder")}
-              value={displayName}
-              onChange={(event) => {
-                setDisplayName(event.currentTarget.value);
-                if (displayNameError) setDisplayNameError(null);
-              }}
-              error={displayNameError}
-              disabled={createMutation.isPending}
-            />
-          </Group>
-
-          <Group justify="flex-end">
-            <Button type="submit" disabled={createMutation.isPending}>
-              {t("aiAgent:personal.submitCreate")}
-            </Button>
-          </Group>
-        </Stack>
-      </form>
-    </Paper>
-  );
-}
 
 interface OwnedAgentCardProps {
   agent: MyAiAgentResponse;
-  selected: boolean;
-  onSelect: () => void;
+  onOpen: () => void;
 }
 
-function OwnedAgentCard({ agent, selected, onSelect }: OwnedAgentCardProps) {
+function OwnedAgentCard({ agent, onOpen }: OwnedAgentCardProps) {
   const { t } = useTranslation();
-  const updateMutation = useUpdateMyAiAgentMutation();
-
-  const [editing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState(agent.displayName);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [cardError, setCardError] = useState<string | null>(null);
-
-  async function handleToggleActive(nextActive: boolean) {
-    setCardError(null);
-    try {
-      await updateMutation.mutateAsync({
-        agentId: agent.id,
-        body: { isActive: nextActive },
-      });
-    } catch (err: unknown) {
-      setCardError(mapAiAgentMutationError(err, t).message);
-    }
-  }
-
-  async function handleSaveName(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNameError(null);
-    setCardError(null);
-
-    const normalized = normalizeAiAgentDisplayName(draftName);
-    if (normalized.length === 0) {
-      setNameError(t("aiAgent:errors.displayNameRequired"));
-      return;
-    }
-    if (normalized.length > AI_AGENT_DISPLAY_NAME_MAX) {
-      setNameError(
-        t("aiAgent:errors.displayNameTooLong", {
-          max: AI_AGENT_DISPLAY_NAME_MAX,
-        }),
-      );
-      return;
-    }
-    if (!isValidAiAgentDisplayName(draftName)) {
-      setNameError(t("aiAgent:errors.displayNameHiddenChars"));
-      return;
-    }
-
-    try {
-      await updateMutation.mutateAsync({
-        agentId: agent.id,
-        body: { displayName: normalized },
-      });
-      setEditing(false);
-    } catch (err: unknown) {
-      const mapped = mapAiAgentMutationError(err, t);
-      if (mapped.field === "displayName") {
-        setNameError(mapped.message);
-      } else {
-        setCardError(mapped.message);
-      }
-    }
-  }
 
   return (
-    <Paper
-      withBorder
-      p="md"
-      radius="md"
-      className={`${classes.agentCard} ${selected ? classes.agentCardSelected : ""}`}
-    >
-      <Stack gap="xs">
-        {cardError && (
-          <Alert color="red" role="alert">
-            {cardError}
-          </Alert>
-        )}
-
-        <Group justify="space-between" align="center" wrap="wrap">
-          <UnstyledButton
-            onClick={onSelect}
-            aria-pressed={selected}
-            className={classes.agentSelectButton}
-          >
-            <Group gap="xs" wrap="wrap">
+    <Paper withBorder p="md" radius="md" className={classes.agentCard}>
+      <UnstyledButton onClick={onOpen} className={classes.agentCardButton}>
+        <Group
+          justify="space-between"
+          align="flex-start"
+          wrap="nowrap"
+          gap="sm"
+        >
+          <Group gap="md" align="flex-start" wrap="nowrap">
+            <div className={classes.agentIconBoxCompact}>
+              <BotIcon width={18} height={18} />
+            </div>
+            <Stack gap={2} className={classes.identityText}>
+              <Text fw={600}>{agent.displayName}</Text>
               <Text size="sm" className={classes.handleCode}>
                 {`@${agent.handle}`}
               </Text>
-              <Badge size="xs" variant="light">
-                {t("aiAgent:badge.bot")}
-              </Badge>
-              <Badge
-                size="xs"
-                variant="light"
-                color={agent.isActive ? "teal" : "gray"}
-              >
-                {agent.isActive
-                  ? t("aiAgent:badge.active")
-                  : t("aiAgent:badge.inactive")}
-              </Badge>
-              {agent.deactivatedByAdmin && (
-                <Badge size="xs" variant="light" color="red">
-                  {t("aiAgent:badge.adminHold")}
-                </Badge>
-              )}
-            </Group>
-            <Group gap="sm" mt={4} wrap="wrap">
-              <Text size="sm" fw={500}>
-                {agent.displayName}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {t("aiAgent:personal.enabledProjects", {
-                  count: agent.enabledProjectCount,
-                })}
-              </Text>
-            </Group>
-          </UnstyledButton>
-
-          <Group gap="sm" wrap="nowrap">
-            <Button
-              variant="subtle"
-              size="xs"
-              aria-label={t("aiAgent:personal.editAriaLabel", {
-                name: agent.displayName,
-              })}
-              onClick={() => {
-                setDraftName(agent.displayName);
-                setNameError(null);
-                setEditing((prev) => !prev);
-              }}
-            >
-              {t("aiAgent:personal.editButton")}
-            </Button>
-
-            <Switch
-              checked={agent.isActive}
-              disabled={agent.deactivatedByAdmin || updateMutation.isPending}
-              aria-label={t("aiAgent:personal.activeSwitchLabel", {
-                handle: agent.handle,
-              })}
-              onChange={(event) => {
-                void handleToggleActive(event.currentTarget.checked);
-              }}
-            />
+            </Stack>
           </Group>
+          {!agent.isActive && !agent.deactivatedByAdmin && (
+            <Badge size="xs" variant="light" color="gray">
+              {t("aiAgent:badge.inactive")}
+            </Badge>
+          )}
+          {agent.deactivatedByAdmin && (
+            <Badge size="xs" variant="light" color="red">
+              {t("aiAgent:badge.adminHold")}
+            </Badge>
+          )}
         </Group>
-
-        {editing && (
-          <form onSubmit={(event) => void handleSaveName(event)} noValidate>
-            <Group align="flex-start" mt="xs" wrap="wrap">
-              <TextInput
-                size="xs"
-                className={classes.editNameInput}
-                label={t("aiAgent:personal.displayNameLabel")}
-                value={draftName}
-                onChange={(event) => {
-                  setDraftName(event.currentTarget.value);
-                  if (nameError) setNameError(null);
-                }}
-                error={nameError}
-                disabled={updateMutation.isPending}
-              />
-              <Group gap="xs" mt={22}>
-                <Button
-                  type="submit"
-                  size="xs"
-                  disabled={updateMutation.isPending}
-                >
-                  {t("aiAgent:personal.saveChanges")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="default"
-                  size="xs"
-                  disabled={updateMutation.isPending}
-                  onClick={() => setEditing(false)}
-                >
-                  {t("common:actions.cancel")}
-                </Button>
-              </Group>
-            </Group>
-          </form>
-        )}
-      </Stack>
+        <Text size="xs" c="dimmed" mt="sm">
+          {t("aiAgent:personal.enabledProjects", {
+            count: agent.enabledProjectCount,
+          })}
+        </Text>
+      </UnstyledButton>
     </Paper>
   );
 }
@@ -363,44 +89,143 @@ export function PersonalAiAgentsPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("aiAgent:personal.documentTitle"));
 
+  const navigate = useNavigate();
+  const { agentId } = useParams<{ agentId?: string }>();
   const { state: authState } = useAuth();
+  const { state: wsState } = useWorkspaces();
   const isAuthenticated = authState.status === "authenticated";
-  const suggestedPrefix = isAuthenticated
-    ? suggestAiAgentHandlePrefix(authState.session.user.email)
-    : "";
+  const user = isAuthenticated ? authState.session.user : null;
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [profileOpenings, setProfileOpenings] = useState(0);
+  const [profileOpened, setProfileOpened] = useState(false);
+  const [passwordOpenings, setPasswordOpenings] = useState(0);
+  const [passwordOpened, setPasswordOpened] = useState(false);
+
+  const activeWorkspace = useMemo(() => {
+    if (wsState.status !== "ready" || wsState.workspaces.length === 0) {
+      return undefined;
+    }
+    const last = wsState.lastWorkspaceSlug
+      ? wsState.workspaces.find((w) => w.slug === wsState.lastWorkspaceSlug)
+      : undefined;
+    return last ?? wsState.workspaces[0];
+  }, [wsState]);
+
+  const backPath = activeWorkspace
+    ? workspacePath(activeWorkspace.slug)
+    : HOME_PATH;
 
   const agentsQuery = useMyAiAgentsQuery(isAuthenticated);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-
   const items = agentsQuery.data?.items ?? [];
   const maxQuota = agentsQuery.data?.maxQuota ?? MAX_AI_AGENTS_PER_OWNER;
-  const selectedAgent =
-    items.find((agent) => agent.id === selectedAgentId) ?? items[0] ?? null;
+  const activeCount = items.filter((agent) => agent.isActive).length;
+  const quotaReached = items.length >= maxQuota;
 
-  const quotaBadge = agentsQuery.data ? (
-    <Badge variant="light" color="gray" size="sm">
-      {t("aiAgent:personal.quota", { count: items.length, max: maxQuota })}
-    </Badge>
-  ) : undefined;
+  const selectedAgent = agentId
+    ? (items.find((agent) => agent.id === agentId) ?? null)
+    : null;
 
-  return (
-    <AdminPageLayout
-      title={t("aiAgent:personal.title")}
-      subtitle={t("aiAgent:personal.subtitle")}
-      badge={quotaBadge}
-      backLabel={t("aiAgent:personal.back")}
-      maxWidth={960}
-    >
-      <div className={classes.layoutStack}>
-        {isAuthenticated && (
-          <CreateAiAgentFormCard
-            key={suggestedPrefix}
-            suggestedPrefix={suggestedPrefix}
-            onCreated={(agentId) => setSelectedAgentId(agentId)}
-          />
-        )}
+  function openProfile(): void {
+    setProfileOpenings((count) => count + 1);
+    setProfileOpened(true);
+  }
 
-        {authState.status === "loading" || agentsQuery.isLoading ? (
+  function openPassword(): void {
+    setPasswordOpenings((count) => count + 1);
+    setPasswordOpened(true);
+  }
+
+  const sidebar = (
+    <AccountSidebar
+      user={user}
+      backPath={backPath}
+      agentCount={agentsQuery.data ? items.length : undefined}
+      isInstanceAdmin={user?.isInstanceAdmin ?? false}
+      onEditProfile={openProfile}
+      onChangePassword={openPassword}
+    />
+  );
+
+  const mobileNav = (
+    <AccountMobileNav
+      user={user}
+      backPath={backPath}
+      agentCount={agentsQuery.data ? items.length : undefined}
+      isInstanceAdmin={user?.isInstanceAdmin ?? false}
+      onEditProfile={openProfile}
+      onChangePassword={openPassword}
+    />
+  );
+
+  function renderList() {
+    return (
+      <Stack gap="lg">
+        <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
+          <div className={classes.titleText}>
+            <Group gap="sm" align="center" wrap="wrap">
+              <Title order={1} className={classes.pageTitle}>
+                {t("aiAgent:personal.yourTitle")}
+              </Title>
+              <Badge variant="light" color="gray" size="sm">
+                <span className={classes.tabularNums}>
+                  {t("aiAgent:personal.quotaBadge", {
+                    count: items.length,
+                    max: maxQuota,
+                  })}
+                </span>
+              </Badge>
+            </Group>
+            <Text size="sm" c="dimmed" mt={4}>
+              {t("aiAgent:personal.subtitle")}
+            </Text>
+          </div>
+          <Button
+            leftSection={<PlusIcon width={16} height={16} />}
+            disabled={!isAuthenticated || agentsQuery.isLoading || quotaReached}
+            onClick={() => setCreateOpen(true)}
+          >
+            {t("aiAgent:personal.addButton")}
+          </Button>
+        </Group>
+
+        <div className={classes.overviewStrip}>
+          <Paper withBorder p="md" radius="md">
+            <Text size="xs" c="dimmed">
+              {t("aiAgent:overview.activeAgents")}
+            </Text>
+            <Text fw={600} mt={4} className={classes.tabularNums}>
+              {t("aiAgent:overview.activeValue", {
+                active: activeCount,
+                total: items.length,
+                max: maxQuota,
+              })}
+            </Text>
+          </Paper>
+          <Paper
+            withBorder
+            p="md"
+            radius="md"
+            data-slot="overview-connection-keys"
+          >
+            <Text size="xs" c="dimmed">
+              {t("aiAgent:overview.connectionKeys")}
+            </Text>
+            <Text size="sm" c="dimmed" mt={4}>
+              {t("aiAgent:overview.connectionKeysPlaceholder")}
+            </Text>
+          </Paper>
+          <Paper withBorder p="md" radius="md">
+            <Text size="xs" c="dimmed">
+              {t("aiAgent:overview.operationalStatus")}
+            </Text>
+            <Text size="sm" c="dimmed" mt={4}>
+              {t("aiAgent:overview.operationalStatusPlaceholder")}
+            </Text>
+          </Paper>
+        </div>
+
+        {agentsQuery.isLoading ? (
           <Paper
             withBorder
             p="lg"
@@ -429,34 +254,148 @@ export function PersonalAiAgentsPage() {
             </Stack>
           </Alert>
         ) : items.length === 0 ? (
-          <Paper withBorder p="xl" radius="md">
-            <Stack gap={4} align="center">
+          <Paper withBorder p="xl" radius="md" className={classes.emptyCard}>
+            <Stack gap="sm" align="center">
+              <div className={classes.emptyIconBox}>
+                <BotIcon width={24} height={24} />
+              </div>
               <Text fw={600}>{t("aiAgent:personal.emptyTitle")}</Text>
               <Text size="sm" c="dimmed" ta="center">
                 {t("aiAgent:personal.emptyDescription")}
               </Text>
+              <Button
+                leftSection={<PlusIcon width={16} height={16} />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {t("aiAgent:personal.createButton")}
+              </Button>
             </Stack>
           </Paper>
         ) : (
-          <Stack gap="sm">
+          <div className={classes.agentGrid}>
             {items.map((agent) => (
               <OwnedAgentCard
                 key={agent.id}
                 agent={agent}
-                selected={selectedAgent?.id === agent.id}
-                onSelect={() => setSelectedAgentId(agent.id)}
+                onOpen={() => navigate(aiAgentDetailPath(agent.id))}
               />
             ))}
-          </Stack>
+            {!quotaReached && (
+              <UnstyledButton
+                className={classes.quickAddCard}
+                onClick={() => setCreateOpen(true)}
+              >
+                <Group justify="center" gap="xs" wrap="nowrap">
+                  <PlusIcon width={18} height={18} />
+                  <Text fw={500} size="sm">
+                    {t("aiAgent:personal.quickAddCard")}
+                  </Text>
+                </Group>
+              </UnstyledButton>
+            )}
+          </div>
         )}
+      </Stack>
+    );
+  }
 
-        {selectedAgent && (
-          <AgentProjectScopesPanel
-            key={selectedAgent.id}
-            agent={selectedAgent}
-          />
-        )}
-      </div>
-    </AdminPageLayout>
+  function renderDetail() {
+    if (agentsQuery.isLoading) {
+      return (
+        <Paper
+          withBorder
+          p="lg"
+          radius="md"
+          role="status"
+          aria-label={t("aiAgent:personal.loading")}
+        >
+          <Group gap="sm">
+            <Loader size="sm" />
+            <Text size="sm" c="dimmed">
+              {t("aiAgent:personal.loading")}
+            </Text>
+          </Group>
+        </Paper>
+      );
+    }
+    if (agentsQuery.isError) {
+      return (
+        <Alert color="red" role="alert">
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">{t("aiAgent:personal.loadError")}</Text>
+            <Button
+              variant="default"
+              size="xs"
+              onClick={() => void agentsQuery.refetch()}
+            >
+              {t("common:actions.tryAgain")}
+            </Button>
+          </Stack>
+        </Alert>
+      );
+    }
+    if (!selectedAgent) {
+      return (
+        <Stack gap="md" align="flex-start">
+          <Alert color="red" role="alert">
+            {t("aiAgent:errors.notFound")}
+          </Alert>
+          <Button
+            component={Link}
+            to={AI_AGENTS_PATH}
+            variant="default"
+            leftSection={<BotIcon width={16} height={16} />}
+          >
+            {t("aiAgent:personal.backToList")}
+          </Button>
+        </Stack>
+      );
+    }
+    return <AgentDetailView agent={selectedAgent} />;
+  }
+
+  return (
+    <>
+      <AppHeader currentWorkspace={activeWorkspace} variant="workspace" />
+      <WorkspaceFrame>
+        <SettingsLayoutFrame sidebar={sidebar} mobileNav={mobileNav}>
+          <SettingsSectionFrame
+            icon={BotIcon}
+            label={t("aiAgent:personal.title")}
+            allowed
+          >
+            <div className={classes.canvas}>
+              {agentId ? renderDetail() : renderList()}
+            </div>
+          </SettingsSectionFrame>
+        </SettingsLayoutFrame>
+      </WorkspaceFrame>
+
+      {createOpen && user && (
+        <CreateAiAgentModal
+          opened={createOpen}
+          userEmail={user.email}
+          onClose={() => setCreateOpen(false)}
+        />
+      )}
+
+      {user && profileOpenings > 0 && (
+        <ProfileModal
+          key={profileOpenings}
+          opened={profileOpened}
+          onClose={() => setProfileOpened(false)}
+          user={user}
+        />
+      )}
+
+      {user && passwordOpenings > 0 && (
+        <ChangeMyPasswordModal
+          key={passwordOpenings}
+          opened={passwordOpened}
+          onClose={() => setPasswordOpened(false)}
+          user={user}
+        />
+      )}
+    </>
   );
 }
