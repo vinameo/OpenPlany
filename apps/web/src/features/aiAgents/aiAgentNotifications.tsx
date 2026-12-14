@@ -18,6 +18,9 @@ export function showAiAgentUndoNotification({
   undoLabel,
   onUndo,
 }: AiAgentUndoNotificationOptions): void {
+  // Mantine ignores show() when an item with the same id is still visible,
+  // so hide the previous toast first to replace it and reset its timer.
+  notifications.hide(AI_AGENT_UNDO_NOTIFICATION_ID);
   notifications.show({
     id: AI_AGENT_UNDO_NOTIFICATION_ID,
     autoClose: 4500,

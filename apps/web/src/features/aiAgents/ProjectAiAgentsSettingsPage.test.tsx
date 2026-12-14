@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
+import { Notifications, notifications } from "@mantine/notifications";
 import type {
   ProjectAiAgentItemResponse,
   ProjectListItem,
@@ -65,6 +66,7 @@ function renderProjectAiAgents(path = "/acme/projects/OPS/settings/ai-agents") {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
   render(
     <AppUiProvider>
+      <Notifications />
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>
@@ -77,6 +79,7 @@ afterEach(() => {
   cleanup();
   setLanguage("en");
   vi.unstubAllGlobals();
+  notifications.clean();
 });
 
 describe("ProjectAiAgentsSettingsPage — TC31", () => {
@@ -211,6 +214,118 @@ describe("ProjectAiAgentsSettingsPage — TC31", () => {
     await user.click(unblockBtn);
 
     expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Block @binh.coder-1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("TC12/TC13 (Viewer): renders a 4-column list, omits hidden sponsor email with zero placeholder text, and hides Block/Unblock without project.members.manage", async () => {
+    const hiddenEmailAgent: ProjectAiAgentItemResponse = {
+      ...sampleScopedAgent,
+      owner: { ...sampleScopedAgent.owner, email: null },
+    };
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, makeSession()),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: acmeWorkspace.slug,
+        }),
+      "GET /api/workspaces/acme": () => jsonResponse(200, acmeWorkspace),
+      "GET /api/workspaces/acme/projects/OPS": () =>
+        jsonResponse(200, { project: baseProject }),
+      "GET /api/workspaces/acme/projects/OPS/ai-agents": () =>
+        jsonResponse(200, { items: [hiddenEmailAgent], total: 1 }),
+    });
+
+    renderProjectAiAgents();
+
+    expect(await screen.findByText("@binh.coder-1")).toBeInTheDocument();
+    const headers = screen
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent?.trim());
+    expect(headers).toEqual([
+      "AI Agent",
+      "Sponsoring Employee",
+      "Effective Role",
+      "Action",
+    ]);
+    expect(screen.getByText("Binh Tran")).toBeInTheDocument();
+    expect(screen.queryByText("binh@openplany.dev")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/hidden|private|restricted|unavailable/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /block/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("TC13 (Project Admin): shows sponsor email, blocks immediately, and Undo calls DELETE block", async () => {
+    const adminProject: ProjectListItem = {
+      ...baseProject,
+      role: "admin",
+      permissions: [
+        "project.settings.view",
+        "project.members.view",
+        "project.members.manage",
+      ],
+    };
+    let currentItem: ProjectAiAgentItemResponse = { ...sampleScopedAgent };
+    const blockCalls: string[] = [];
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, makeSession()),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: acmeWorkspace.slug,
+        }),
+      "GET /api/workspaces/acme": () => jsonResponse(200, acmeWorkspace),
+      "GET /api/workspaces/acme/projects/OPS": () =>
+        jsonResponse(200, { project: adminProject }),
+      "GET /api/workspaces/acme/projects/OPS/ai-agents": () =>
+        jsonResponse(200, { items: [currentItem], total: 1 }),
+      "POST /api/workspaces/acme/projects/OPS/ai-agents/agent-1/block": () => {
+        blockCalls.push("POST");
+        currentItem = {
+          ...currentItem,
+          effectiveRole: null,
+          blockedAt: "2026-12-10T02:00:00.000Z",
+          blockedById: "u-admin",
+        };
+        return jsonResponse(200, currentItem);
+      },
+      "DELETE /api/workspaces/acme/projects/OPS/ai-agents/agent-1/block":
+        () => {
+          blockCalls.push("DELETE");
+          currentItem = {
+            ...currentItem,
+            effectiveRole: "contributor",
+            blockedAt: null,
+            blockedById: null,
+          };
+          return jsonResponse(200, currentItem);
+        },
+    });
+
+    const { user } = renderProjectAiAgents();
+
+    expect(await screen.findByText("binh@openplany.dev")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Block @binh.coder-1" }),
+    );
+    expect(blockCalls).toEqual(["POST"]);
+    expect(
+      await screen.findByText("Blocked @binh.coder-1 in this project"),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("Blocked by Project Admin"),
+    ).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(blockCalls).toEqual(["POST", "DELETE"]));
     expect(
       await screen.findByRole("button", { name: "Block @binh.coder-1" }),
     ).toBeInTheDocument();

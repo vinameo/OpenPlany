@@ -249,7 +249,9 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
     expect(
       await screen.findByRole("heading", { name: "AI Agents của bạn" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Bạn chưa có AI Agent nào")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Bạn chưa có AI Agent nào"),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Thêm AI Agent" }),
     ).toBeInTheDocument();
