@@ -132,7 +132,7 @@ export const EXEMPT_AREAS = [
 ];
 
 export default defineConfig([
-  globalIgnores(["dist"]),
+  globalIgnores(["dist", "test-results", "playwright-report"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
@@ -172,6 +172,18 @@ export default defineConfig([
         "error",
         I18N_RESTRICTED_IMPORTS,
       ],
+    },
+  },
+  {
+    // Playwright device tests (e2e/): Node globals, and fixtures call `use`
+    // and take `{}` by Playwright's own convention, not React hooks.
+    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    languageOptions: {
+      globals: globals.node,
+    },
+    rules: {
+      "react-hooks/rules-of-hooks": "off",
+      "no-empty-pattern": "off",
     },
   },
   ...(EXEMPT_AREAS.length > 0
