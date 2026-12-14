@@ -5,6 +5,7 @@ import {
   AI_AGENT_ERROR_CODES,
   AI_AGENT_HANDLE_MAX,
   AI_AGENT_HANDLE_MIN,
+  AI_AGENT_HANDLE_ROLE_MAX,
   AI_AGENTS_PAGE_MAX,
   isValidAiAgentDisplayName,
   isValidAiAgentHandle,
@@ -12,6 +13,7 @@ import {
   normalizeAiAgentDisplayName,
   normalizeAiAgentHandle,
   resolveEffectiveAgentProjectAccess,
+  suggestAiAgentHandleFromDisplayName,
   suggestAiAgentHandlePrefix,
   validateAiAgentHandle,
 } from "./aiAgent.js";
@@ -215,5 +217,71 @@ describe("aiAgent contracts (TC01–TC08)", () => {
       customMatrix,
     );
     expect(scopeDisabled).toBeNull();
+  });
+});
+
+describe("suggestAiAgentHandleFromDisplayName (TC01–TC03)", () => {
+  it("exposes literal AI_AGENT_HANDLE_ROLE_MAX = 32 (L8)", () => {
+    expect(AI_AGENT_HANDLE_ROLE_MAX).toBe(32);
+  });
+
+  it("TC01: strips Vietnamese diacritics and symbols into a valid ASCII handle", () => {
+    const handle = suggestAiAgentHandleFromDisplayName(
+      "binh.tran@openplany.dev",
+      "Đức — Kiểm thử & Review!",
+    );
+    expect(handle).toBe("binh-tran.duc-kiem-thu-review");
+    expect(isValidAiAgentHandle(handle)).toBe(true);
+  });
+
+  it("TC02: keeps an exact 32-char slug and clamps a 41-char slug without trailing separators", () => {
+    const exact = suggestAiAgentHandleFromDisplayName(
+      "an@openplany.dev",
+      "a".repeat(32),
+    );
+    expect(exact).toBe(`an.${"a".repeat(32)}`);
+    expect(exact.split(".")[1]).toHaveLength(32);
+    expect(isValidAiAgentHandle(exact)).toBe(true);
+
+    const clamped = suggestAiAgentHandleFromDisplayName(
+      "an@openplany.dev",
+      "Claude Code trên MacBook Pro M3 Văn Phòng",
+    );
+    expect(clamped).toBe("an.claude-code-tren-macbook-pro-m3");
+    const slug = clamped.split(".")[1]!;
+    expect(slug.length).toBeLessThanOrEqual(32);
+    expect(/[._-]$/.test(slug)).toBe(false);
+    expect(isValidAiAgentHandle(clamped)).toBe(true);
+
+    const maxPrefix = `${"a".repeat(31)}@openplany.dev`;
+    const maxHandle = suggestAiAgentHandleFromDisplayName(
+      maxPrefix,
+      "b".repeat(40),
+    );
+    expect(maxHandle).toBe(`${"a".repeat(31)}.${"b".repeat(32)}`);
+    expect(maxHandle.length).toBe(64);
+    expect(isValidAiAgentHandle(maxHandle)).toBe(true);
+  });
+
+  it("TC03: falls back to the email handle prefix for empty, blank, and symbol-only names", () => {
+    for (const input of ["", "   ", "---!@#---"]) {
+      const handle = suggestAiAgentHandleFromDisplayName(
+        "binh.tran@openplany.dev",
+        input,
+      );
+      expect(handle, `input ${JSON.stringify(input)}`).toBe("binh-tran.");
+      expect(handle.includes("..")).toBe(false);
+      expect(/[._-]$/.test(handle.slice(0, -1))).toBe(false);
+    }
+
+    const shortPrefix = suggestAiAgentHandleFromDisplayName(
+      "a@openplany.dev",
+      "Bot",
+    );
+    expect(shortPrefix).toBe("a.bot");
+    expect(isValidAiAgentHandle(shortPrefix)).toBe(true);
+    expect(suggestAiAgentHandleFromDisplayName("a@openplany.dev", "---")).toBe(
+      "a.",
+    );
   });
 });

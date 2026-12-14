@@ -234,6 +234,65 @@ describe("Terminology checks (INV-12, AC-13, RQ B10)", () => {
     }
   });
 
+  it("TC04: refined AI agent UI keys have bilingual parity, 'bạn' address, and CONTEXT.md English terms", () => {
+    const refinedKeys = [
+      "roleOption.viewer",
+      "roleOption.commenter",
+      "roleOption.contributor",
+      "roleOption.admin",
+      "overview.activeAgents",
+      "overview.connectionKeys",
+      "overview.operationalStatus",
+      "overview.activeValue",
+      "manage.button",
+      "manage.title",
+      "manage.description",
+      "manage.empty",
+      "manage.emptyLink",
+      "manage.addToProject",
+      "manage.remove",
+      "personal.minClampedNote",
+      "personal.blockedNote",
+      "admin.smartSearchPlaceholder",
+      "undo.action",
+      "toast.paused",
+      "toast.resumed",
+      "toast.scopeAdded",
+      "toast.scopeRoleUpdated",
+      "toast.scopeRemoved",
+    ] as const;
+
+    const enEntries = en.aiAgent as Record<string, string>;
+    const viEntries = vi.aiAgent as Record<string, string>;
+
+    for (const key of refinedKeys) {
+      expect(enEntries[key], `en.aiAgent:${key}`).toBeTruthy();
+      expect(viEntries[key], `vi.aiAgent:${key}`).toBeTruthy();
+      const vars = (text: string) =>
+        (text.match(/\{\{[^}]+\}\}/g) ?? []).sort();
+      expect(
+        vars(viEntries[key]!),
+        `placeholder parity for aiAgent:${key}`,
+      ).toEqual(vars(enEntries[key]!));
+    }
+
+    const viText = refinedKeys.map((key) => viEntries[key]!).join(" ");
+    expect(viText).toContain("bạn");
+
+    expect(viEntries["roleOption.viewer"]).toBe("Viewer — Chỉ xem");
+    expect(viEntries["roleOption.commenter"]).toBe(
+      "Commenter — Xem & bình luận",
+    );
+    expect(viEntries["roleOption.contributor"]).toBe(
+      "Contributor — Làm & cập nhật việc",
+    );
+    expect(viEntries["roleOption.admin"]).toBe("Project Admin — Quản lý dự án");
+    expect(viEntries["manage.button"]).toContain("AI Agents");
+    expect(viEntries["personal.blockedNote"]).toContain("Project Admin");
+    expect(viEntries["admin.smartSearchPlaceholder"]).toContain("op_pat_");
+    expect(viEntries["undo.action"]).toBe("Hoàn tác");
+  });
+
   it("TC09: ensures aiAgent catalog addresses Vietnamese users as 'bạn' and preserves CONTEXT.md English terms", () => {
     expect(vi.profile["userMenu.aiAgents"]).toBe("AI Agents");
     expect(vi.project["settings.sections.aiAgents"]).toBe("AI Agents");

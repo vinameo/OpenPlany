@@ -8,6 +8,7 @@ import { removeDiacritics, type WorkspaceRole } from "./workspace.js";
 export const AI_AGENT_HANDLE_MIN = 4;
 export const AI_AGENT_HANDLE_MAX = 64;
 export const AI_AGENT_HANDLE_PREFIX_MAX = 31;
+export const AI_AGENT_HANDLE_ROLE_MAX = 32;
 export const AI_AGENT_DISPLAY_NAME_MIN = 1;
 export const AI_AGENT_DISPLAY_NAME_MAX = 80;
 export const MAX_AI_AGENTS_PER_OWNER = 20;
@@ -98,6 +99,28 @@ export function suggestAiAgentHandlePrefix(
     .slice(0, AI_AGENT_HANDLE_PREFIX_MAX)
     .replace(/[-_]+$/, "");
   return sanitized.length > 0 ? `${sanitized}.` : "";
+}
+
+/**
+ * Derives a lowercase ASCII `<emailPrefix>.<slug>` handle suggestion from an
+ * employee email and a human display name. The slug segment is stripped of
+ * diacritics, collapsed to hyphens, and clamped to `AI_AGENT_HANDLE_ROLE_MAX`
+ * characters without trailing separators, falling back to `<emailPrefix>.` when
+ * the display name yields no usable slug.
+ */
+export function suggestAiAgentHandleFromDisplayName(
+  email: string,
+  displayName: string,
+): string {
+  const prefix = suggestAiAgentHandlePrefix(email);
+  if (!prefix) return "";
+  const slug = removeDiacritics(displayName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, AI_AGENT_HANDLE_ROLE_MAX)
+    .replace(/[._-]+$/, "");
+  return slug.length > 0 ? `${prefix}${slug}` : prefix;
 }
 
 export function normalizeAiAgentDisplayName(raw: string): string {
