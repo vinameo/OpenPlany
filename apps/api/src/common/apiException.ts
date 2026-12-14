@@ -60,6 +60,7 @@ export const API_ERROR_CODES = [
   'AGENT_NOT_FOUND',
   'AGENT_SCOPE_EXCEEDS_OWNER_ROLE',
   'AGENT_BLOCKED_BY_PROJECT_ADMIN',
+  'AGENT_DEACTIVATED_BY_ADMIN',
   'INTERNAL_ERROR',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

@@ -984,6 +984,7 @@ export const vi: TranslatedCatalog = {
     "badge.inactive": "Đang tắt",
     "badge.blocked": "Đã bị Project Admin chặn",
     "badge.deactivatedOwner": "Đã vô hiệu hoá",
+    "badge.adminHold": "Đã bị Instance admin tắt",
     "personal.documentTitle": "AI Agents · OpenPlany",
     "personal.title": "AI Agents",
     "personal.subtitle":
@@ -1075,6 +1076,7 @@ export const vi: TranslatedCatalog = {
     "admin.colActions": "Thao tác",
     "admin.deactivateButton": "Vô hiệu hoá",
     "admin.activateButton": "Kích hoạt lại",
+    "admin.adminHold": "Khoá bởi Instance admin",
     "admin.deactivateAriaLabel": "Vô hiệu hoá @{{handle}}",
     "admin.activateAriaLabel": "Kích hoạt lại @{{handle}}",
     "admin.showing": "Đang hiển thị {{from}}–{{to}} trên {{total}}",
@@ -1097,6 +1099,8 @@ export const vi: TranslatedCatalog = {
       "Bạn không thể cấp cho AI Agent vai trò cao hơn vai trò hiện tại của bạn trong dự án.",
     "errors.blockedByProjectAdmin":
       "AI Agent này đã bị Project Admin chặn trong dự án.",
+    "errors.deactivatedByAdmin":
+      "AI Agent này đã bị Instance admin vô hiệu hoá. Chỉ Instance admin mới có thể kích hoạt lại.",
     "errors.botCannotManageAgents":
       "Tài khoản Bot không thể quản lý AI Agents.",
     "errors.tooManyWrites": "Bạn thao tác quá nhanh. Vui lòng thử lại sau.",

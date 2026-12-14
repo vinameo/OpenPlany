@@ -22,6 +22,7 @@ import { CreateWorkItems1791610500000 } from '../src/database/migrations/1791610
 import { CreateWorkItemStates1791610600000 } from '../src/database/migrations/1791610600000-CreateWorkItemStates.js';
 import { CreateWorkItemPriorities1791610700000 } from '../src/database/migrations/1791610700000-CreateWorkItemPriorities.js';
 import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migrations/1791610800000-AddHumanSponsoredAiAgents.js';
+import { AddAdminAgentHold1791610900000 } from '../src/database/migrations/1791610900000-AddAdminAgentHold.js';
 import { e2eEnv } from './e2eEnv.js';
 
 export interface MigrationSeedSnapshot {
@@ -54,6 +55,7 @@ export const MIGRATIONS = [
   CreateWorkItemStates1791610600000,
   CreateWorkItemPriorities1791610700000,
   AddHumanSponsoredAiAgents1791610800000,
+  AddAdminAgentHold1791610900000,
 ];
 
 /** Creates the e2e database if needed and brings it to the latest migration. */

@@ -4,7 +4,6 @@ import {
   escapeLikePattern,
   parseWorkspacePermissions,
   checkWorkspaceRoleChange,
-  hasImplicitProjectAccess,
   mayRemoveAssignedProjectAdmin,
   planWorkspaceRoleChange,
   resolveAppliedProjectRole,
@@ -448,23 +447,20 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
           await revokeAgentScopesForOwner(manager, {
             workspaceId,
             ownerUserId: targetUserId,
+            now,
           });
         }
 
         if (applied.role === null) {
+          // applied.role is null only when the new workspace role itself
+          // grants implicit project access, so no per-project agent-scope
+          // revoke belongs here; lose_implicit above revoked workspace-wide.
           if (all.length > 0) {
             await manager.update(
               ProjectMember,
               { id: In(all.map((p) => p.id)) },
               { isActive: false, updatedAt: now },
             );
-            if (!hasImplicitProjectAccess(policies[toRole])) {
-              await revokeAgentScopesForOwner(manager, {
-                workspaceId,
-                ownerUserId: targetUserId,
-                projectIds: all.map((p) => p.projectId),
-              });
-            }
           }
           const liveChanged = all.filter((p) => liveSet.has(p.id));
           liveChangedCount = liveChanged.length;

@@ -457,6 +457,7 @@ async function addMembersOnce(
       workspaceId,
       projectIds: [projectId],
       ownerUserId: member.userId,
+      now,
     });
   }
 

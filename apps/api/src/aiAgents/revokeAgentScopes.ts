@@ -1,21 +1,34 @@
-import { In, type EntityManager, type FindOptionsWhere } from 'typeorm';
+import {
+  In,
+  IsNull,
+  Not,
+  type EntityManager,
+  type FindOptionsWhere,
+} from 'typeorm';
 import { AgentProjectScope } from './entities/agentProjectScope.entity.js';
 
 export interface RevokeAgentScopesOptions {
   ownerUserId: string;
   workspaceId?: string;
   projectIds?: readonly string[];
+  now: Date;
 }
 
 /**
- * Hard-deletes `agent_project_scopes` rows for an owner across a workspace or specific projects
- * inside the caller's existing transaction (Former project member & offboarding hygiene).
+ * Membership-cascade hygiene for `agent_project_scopes` rows of an owner,
+ * inside the caller's existing transaction (Former project member & offboarding):
+ *
+ * - unblocked rows are hard-deleted;
+ * - blocked rows are RETAINED as disabled (`is_enabled = false`) with their
+ *   block intact (`blocked_at`, `blocked_by_id`, `scoped_role` untouched), so
+ *   a Project Admin block survives workspace demotions, role removals and
+ *   former-member re-additions (Change 0005).
  */
 export async function revokeAgentScopesForOwner(
   manager: EntityManager,
   options: RevokeAgentScopesOptions,
 ): Promise<number> {
-  const { ownerUserId, workspaceId, projectIds } = options;
+  const { ownerUserId, workspaceId, projectIds, now } = options;
   if (projectIds !== undefined && projectIds.length === 0) {
     return 0;
   }
@@ -26,6 +39,16 @@ export async function revokeAgentScopesForOwner(
     ...(projectIds !== undefined ? { projectId: In([...projectIds]) } : {}),
   };
 
-  const result = await manager.delete(AgentProjectScope, where);
+  // Keep blocked rows: disable them, leave the block itself untouched.
+  await manager.update(
+    AgentProjectScope,
+    { ...where, blockedAt: Not(IsNull()) },
+    { isEnabled: false, updatedAt: now },
+  );
+
+  const result = await manager.delete(AgentProjectScope, {
+    ...where,
+    blockedAt: IsNull(),
+  });
   return result.affected ?? 0;
 }
