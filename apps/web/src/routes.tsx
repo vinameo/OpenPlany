@@ -65,6 +65,10 @@ export const appRoutes: RouteObject[] = [
                 element: <RolesAndPermissionsRoute />,
               },
               { path: AI_AGENTS_PATH, element: <PersonalAiAgentsPage /> },
+              {
+                path: `${AI_AGENTS_PATH}/:agentId`,
+                element: <PersonalAiAgentsPage />,
+              },
               { path: ADMIN_AI_AGENTS_PATH, element: <AdminAiAgentsPage /> },
               {
                 path: "/:workspaceSlug",

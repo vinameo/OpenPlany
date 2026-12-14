@@ -21,20 +21,21 @@ test("TC11 & TC12: instance admin holds an agent — owner sees the disabled con
 
   // Owner page: create the agent this flow will hold
   await page.goto("/ai-agents");
-  await expect(page.getByRole("heading", { name: "AI Agents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /AI Agents/ })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await page.getByRole("textbox", { name: "Handle" }).fill(handle);
-  await page
+  await page.getByRole("button", { name: "Add AI Agent" }).click();
+  const createDialog = page.getByRole("dialog");
+  await createDialog.getByRole("textbox", { name: "Handle" }).fill(handle);
+  await createDialog
     .getByRole("textbox", { name: "Display name" })
     .fill(`Hold Probe ${suffix}`);
-  await page.getByRole("button", { name: "Create AI agent" }).click();
+  await createDialog.getByRole("button", { name: "Create AI agent" }).click();
 
   const agentButton = page.getByRole("button", { name: atHandle });
   await expect(agentButton).toBeVisible();
-  const ownerSwitch = page.getByRole("switch", { name: `Enable ${handle}` });
-  await expect(ownerSwitch).toBeEnabled();
-  await expect(ownerSwitch).toBeChecked();
+  await agentButton.click();
+  await expect(page.getByRole("button", { name: "Pause Agent" })).toBeEnabled();
 
   // Admin page: the emergency deactivation stamps the hold
   await page.goto("/admin/ai-agents");
@@ -54,8 +55,9 @@ test("TC11 & TC12: instance admin holds an agent — owner sees the disabled con
   await expect(agentButton).toBeVisible();
   await expectNoHorizontalScroll(page);
   await expect(agentButton).toContainText("Deactivated by Instance admin");
-  await expect(ownerSwitch).toBeDisabled();
-  await expect(ownerSwitch).not.toBeChecked();
+  await agentButton.click();
+  const resumeButton = page.getByRole("button", { name: "Resume Agent" });
+  await expect(resumeButton).toBeDisabled();
 
   // Admin page: Activate lifts the hold
   await page.goto("/admin/ai-agents");
@@ -67,7 +69,7 @@ test("TC11 & TC12: instance admin holds an agent — owner sees the disabled con
 
   // Owner page: the agent is active and the owner toggles freely again
   await page.goto("/ai-agents");
-  await expect(ownerSwitch).toBeEnabled();
-  await expect(ownerSwitch).toBeChecked();
   await expect(agentButton).not.toContainText("Deactivated by Instance admin");
+  await agentButton.click();
+  await expect(page.getByRole("button", { name: "Pause Agent" })).toBeEnabled();
 });
