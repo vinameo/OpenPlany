@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import {
-  Brackets,
   type DataSource,
   type EntityManager,
   In,
@@ -726,6 +725,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
   }): Promise<ProjectAiAgentListResponse> {
     const manager = this.dataSource.manager;
 
+    // Every agent scoped to the project is listed (enabled, blocked by a
+    // Project Admin, and disabled by its owner alike) — the spec's Project
+    // visibility scenario requires all scoped rows, and each item reports
+    // isEnabled/blockedAt/effectiveRole so the UI can badge the state.
     const qb = manager
       .createQueryBuilder(AgentProjectScope, 's')
       .innerJoin(
@@ -737,11 +740,6 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
         workspaceId: params.workspaceId,
         projectId: params.projectId,
       })
-      .andWhere(
-        new Brackets((sub) => {
-          sub.where('s.isEnabled = true').orWhere('s.blockedAt IS NOT NULL');
-        }),
-      )
       .orderBy('s.createdAt', 'ASC')
       .addOrderBy('s.id', 'ASC')
       .take(AI_AGENTS_PAGE_MAX);

@@ -48,7 +48,15 @@ export function AgentProjectScopesPanel({
 
   function resolveRoleForItem(item: AgentProjectScopeItemResponse): ProjectRole {
     const fallback = lowerProjectRole(item.ownerEffectiveRole, "contributor");
-    const candidate = item.scopedRole ?? draftRoles[item.projectId] ?? fallback;
+    const draft = draftRoles[item.projectId];
+    // A disabled, unblocked scope keeps its last persisted (stale) role; once the
+    // user drafts a new role, prefer the draft so re-enabling applies the newly
+    // selected role instead of the stale, possibly more privileged one.
+    const preferDraft =
+      !item.isEnabled && item.blockedAt === null && draft !== undefined;
+    const candidate = preferDraft
+      ? draft
+      : item.scopedRole ?? draft ?? fallback;
     return lowerProjectRole(item.ownerEffectiveRole, candidate);
   }
 

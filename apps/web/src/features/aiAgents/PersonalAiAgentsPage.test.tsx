@@ -4,6 +4,7 @@ import { AppUiProvider } from "@repo/ui";
 import type {
   AgentProjectScopeItemResponse,
   MyAiAgentResponse,
+  ProjectRole,
 } from "@repo/contracts";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -492,5 +493,93 @@ describe("PersonalAiAgentsPage (/ai-agents) — TC29 & TC30", () => {
     expect(
       await screen.findByText("Server-localized displayName length error"),
     ).toBeInTheDocument();
+  });
+
+  it("R2.1 (TC29): enabling a disabled scope with a stale persisted role applies the drafted role without an intermediate stale-role write", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+
+    const existingAgent: MyAiAgentResponse = {
+      id: "agent-1",
+      handle: "binh.coder-1",
+      displayName: "Binh Coder 1",
+      isActive: true,
+      enabledProjectCount: 0,
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    };
+
+    // The scope was previously enabled at "contributor", then disabled:
+    // the persisted row still carries that stale role.
+    let scope: AgentProjectScopeItemResponse = {
+      projectId: "proj-ops",
+      projectIdentifier: "OPS",
+      projectName: "Operations Hub",
+      workspaceId: "ws-1",
+      workspaceSlug: "acme",
+      workspaceName: "Acme Workspace",
+      ownerEffectiveRole: "contributor",
+      isEnabled: false,
+      scopedRole: "contributor",
+      effectiveRole: null,
+      blockedAt: null,
+    };
+
+    const upsertBodies: { scopedRole: ProjectRole }[] = [];
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [workspaceMock],
+          lastWorkspaceSlug: workspaceMock.slug,
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [existingAgent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: [scope] }),
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-ops": (
+        init,
+      ) => {
+        const body = JSON.parse(String(init?.body)) as {
+          scopedRole: ProjectRole;
+        };
+        upsertBodies.push(body);
+        scope = {
+          ...scope,
+          isEnabled: true,
+          scopedRole: body.scopedRole,
+          effectiveRole: body.scopedRole,
+        };
+        return jsonResponse(200, scope);
+      },
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+
+    // The disabled scope shows the stale persisted role.
+    const roleSelect = await screen.findByLabelText("Agent role in OPS");
+    expect(roleSelect).toHaveValue("contributor");
+
+    // Drafting a lower role keeps it visible — no revert to the stale role —
+    // and persists nothing while the scope stays disabled.
+    await user.selectOptions(roleSelect, "viewer");
+    expect(roleSelect).toHaveValue("viewer");
+    expect(upsertBodies).toEqual([]);
+
+    // Enabling sends exactly one upsert carrying the drafted role — never the
+    // stale "contributor" write in between.
+    await user.click(
+      screen.getByRole("switch", { name: "Allow @binh.coder-1 in OPS" }),
+    );
+
+    expect(await screen.findByText("Effective: Viewer")).toBeInTheDocument();
+    expect(upsertBodies).toEqual([{ scopedRole: "viewer" }]);
   });
 });

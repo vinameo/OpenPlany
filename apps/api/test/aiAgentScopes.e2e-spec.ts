@@ -209,7 +209,7 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
     expect(reEnableRes.body.code).toBe('AGENT_BLOCKED_BY_PROJECT_ADMIN');
   });
 
-  it('TC21: ProjectAccessResolver and lockProjectForActor enforce MIN role, unscoped project denial, and active flags', async () => {
+  it('TC21: ProjectAccessResolver and lockProjectForActor enforce MIN role, unscoped project denial, and active flags (incl. anonymised owner/agent)', async () => {
     const seed = await seedWorkspaceAndProject({
       adminEmail: 'admin-tc21@openplany.dev',
       slug: 'tc21-ws',
@@ -483,6 +483,76 @@ describe('AI Agent Project Scopes, MIN Access Seam & Cascades (TC16, TC18–TC23
     await e2e.dataSource.query(
       `UPDATE users SET is_active = true WHERE id = $1`,
       [ownerId],
+    );
+
+    // Masked (anonymised) sponsor — masked_at set while is_active stays true —
+    // must be denied across the whole seam because ACTIVE_USER includes
+    // maskedAt IS NULL (projectAccessResolver.ts owner/agent lookups,
+    // lockProjectForActor.ts actor lookup).
+    await e2e.dataSource.query(
+      `UPDATE users SET masked_at = now() WHERE id = $1`,
+      [ownerId],
+    );
+    expect(await resolver.forWorkspace(agentViewer)).toEqual({
+      projects: [],
+      total: 0,
+    });
+    expect(
+      await resolver.forProject({ ...agentViewer, projectId: seed.projectId }),
+    ).toBeNull();
+    expect(
+      await resolver.forIdentifier({ ...agentViewer, identifier: 'OPS' }),
+    ).toEqual({ kind: 'forbidden', projectId: seed.projectId });
+    expect(
+      await resolver.filterAccessible(agentViewer, [seed.projectId]),
+    ).toEqual(new Set());
+    await e2e.dataSource.transaction(async (manager) => {
+      const maskedOwnerLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(maskedOwnerLock).toEqual({ kind: 'actor_inactive' });
+    });
+    await e2e.dataSource.query(
+      `UPDATE users SET masked_at = NULL WHERE id = $1`,
+      [ownerId],
+    );
+
+    // Masked (anonymised) agent — masked_at set while is_active stays true —
+    // is denied identically (resolver exclusion + lockProjectForActor denial).
+    await e2e.dataSource.query(
+      `UPDATE users SET masked_at = now() WHERE id = $1`,
+      [agentId],
+    );
+    expect(await resolver.forWorkspace(agentViewer)).toEqual({
+      projects: [],
+      total: 0,
+    });
+    expect(
+      await resolver.forProject({ ...agentViewer, projectId: seed.projectId }),
+    ).toBeNull();
+    expect(
+      await resolver.forIdentifier({ ...agentViewer, identifier: 'OPS' }),
+    ).toEqual({ kind: 'forbidden', projectId: seed.projectId });
+    expect(
+      await resolver.filterAccessible(agentViewer, [seed.projectId]),
+    ).toEqual(new Set());
+    await e2e.dataSource.transaction(async (manager) => {
+      const maskedAgentLock = await lockProjectForActor(manager, resolver, {
+        workspaceId: seed.workspaceId,
+        projectId: seed.projectId,
+        actorId: ownerId,
+        agentUserId: agentId,
+        projectLock: 'pessimistic_read',
+      });
+      expect(maskedAgentLock).toEqual({ kind: 'actor_inactive' });
+    });
+    await e2e.dataSource.query(
+      `UPDATE users SET masked_at = NULL WHERE id = $1`,
+      [agentId],
     );
 
     // Demote owner's effective role on OPS to Viewer (via workspace Guest role clamp) -> clamps immediately to Viewer

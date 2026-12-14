@@ -160,6 +160,35 @@ describe('Project AI Agents Block/Unblock & Instance Admin Directory (TC24–TC2
     ).map((m) => m.userId);
     expect(humanMemberIds).not.toContain(agentId);
 
+    // TC24 regression: owner disables the scope (isEnabled = false while blockedAt stays null)
+    // -> project GET still lists the row with isEnabled: false and effectiveRole: null
+    await http()
+      .delete(`/api/users/me/ai-agents/${agentId}/project-scopes/${projectId}`)
+      .set('Cookie', sponsorCookie)
+      .set('Origin', ORIGIN)
+      .expect(200);
+
+    const disabledView = await http()
+      .get('/api/workspaces/gov-ws/projects/OPS/ai-agents')
+      .set('Cookie', guestCookie)
+      .expect(200);
+    expect(disabledView.body.total).toBe(1);
+    expect(disabledView.body.items[0]).toMatchObject({
+      agentId,
+      handle: 'binh.coder-1',
+      isEnabled: false,
+      effectiveRole: null,
+      blockedAt: null,
+    });
+
+    // Re-enable so the block/unblock flow below starts from an enabled scope
+    await http()
+      .put(`/api/users/me/ai-agents/${agentId}/project-scopes/${projectId}`)
+      .set('Cookie', sponsorCookie)
+      .set('Origin', ORIGIN)
+      .send({ scopedRole: 'contributor' })
+      .expect(200);
+
     // TC25: Contributor (lacking project.members.manage) and non-project workspace member cannot block/unblock -> 403
     await http()
       .post(`/api/workspaces/gov-ws/projects/OPS/ai-agents/${agentId}/block`)
