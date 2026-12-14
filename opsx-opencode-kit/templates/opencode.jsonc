@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // Always load repository-level engineering & OpenSpec instructions
+  "instructions": ["AGENTS.md"],
+  // OpenCode v2 permissions: evaluated top-to-bottom; LAST matching rule wins.
+  // Designed for headless `opencode run` execution where `"ask"` would auto-reject.
+  "permissions": [
+    // 1. Allow project-scoped file edits and shell commands by default for Workers
+    //    (Note: `.opencode/agents/reviewer.md` overrides this with strict `deny` rules)
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" },
+
+    // 2. Disable interactive question prompts in headless runs (agents use STATUS: QUESTION protocol)
+    { "action": "question", "resource": "*", "effect": "deny" },
+
+    // 3. Hard-block destructive Git & filesystem commands (Orchestrator owns commits/archives; Human owns git push)
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
+    { "action": "shell", "resource": "git clean -f*", "effect": "deny" },
+    { "action": "shell", "resource": "git checkout -- *", "effect": "deny" },
+    { "action": "shell", "resource": "openspec archive *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf /*", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf ~*", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf ..*", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" },
+
+    // 4. Sandbox boundary: prevent touching anything outside this repository
+    //    (Exception: /tmp/opsx-* is managed by the external Claude orchestrator, not OpenCode tools)
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+
+    // 5. Secret protection: block reading or editing real .env files, keep example templates readable
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "edit", "resource": "*.env", "effect": "deny" },
+    { "action": "edit", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "*.env.sample", "effect": "allow" },
+    { "action": "read", "resource": "*.env.template", "effect": "allow" }
+  ]
+}
