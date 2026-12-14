@@ -108,6 +108,37 @@ describe("ProjectAiAgentsSettingsPage — TC31", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("TC24/TC31: renders the Disabled by sponsor badge for a scope its owner turned off (isEnabled: false, unblocked)", async () => {
+    const disabledByOwner: ProjectAiAgentItemResponse = {
+      ...sampleScopedAgent,
+      isEnabled: false,
+      effectiveRole: null,
+    };
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, makeSession()),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: acmeWorkspace.slug,
+        }),
+      "GET /api/workspaces/acme": () => jsonResponse(200, acmeWorkspace),
+      "GET /api/workspaces/acme/projects/OPS": () =>
+        jsonResponse(200, { project: baseProject }),
+      "GET /api/workspaces/acme/projects/OPS/ai-agents": () =>
+        jsonResponse(200, { items: [disabledByOwner], total: 1 }),
+    });
+
+    renderProjectAiAgents();
+
+    expect(await screen.findByText("@binh.coder-1")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Disabled by sponsor"),
+    ).toBeInTheDocument();
+    // A disabled scope cannot execute, so the role column shows the em dash
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
+
   it("TC31 (Project Admin): renders AI Agents sidebar link below Members and toggles Block / Unblock in 1 click", async () => {
     const adminProject: ProjectListItem = {
       ...baseProject,

@@ -1,4 +1,5 @@
 import request from 'supertest';
+import type { Response } from 'supertest';
 import { createE2eApp, type E2eApp } from './createE2eApp.js';
 import {
   createUser,
@@ -188,6 +189,61 @@ describe('Personal AI Agents API (/api/users/me/ai-agents, TC01–TC06, TC10–T
     expect(countRows[0]!.count).toBe(20);
   });
 
+  it('TC11 regression: anonymised (masked_at) owned agents stay hidden from GET and never consume the 20-agent quota', async () => {
+    const ownerId = await createUser(e2e, 'anon-owner@openplany.dev');
+    const cookie = await signInCookie(e2e, 'anon-owner@openplany.dev');
+
+    // 19 visible child agents
+    for (let i = 1; i <= 19; i++) {
+      await e2e.dataSource.query(
+        `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+         VALUES ('!bot-unusable', $1, NULL, $2, true, true, true, $3)`,
+        [`anon.seed-${i}`, `Anon Seed ${i}`, ownerId],
+      );
+    }
+
+    // 1 anonymised child agent: is_active stays true but masked_at is set,
+    // so it is invisible to the owner and never counts toward the quota.
+    await e2e.dataSource.query(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id, masked_at)
+       VALUES ('!bot-unusable', $1, NULL, $2, true, true, true, $3, now())`,
+      ['anon.wiped-bot', 'Anon Wiped Bot', ownerId],
+    );
+
+    const listed = await http()
+      .get('/api/users/me/ai-agents')
+      .set('Cookie', cookie)
+      .expect(200);
+    const listedHandles = (listed.body.items as { handle: string }[]).map(
+      (a) => a.handle,
+    );
+    expect(listedHandles).toHaveLength(19);
+    expect(listedHandles).not.toContain('anon.wiped-bot');
+
+    // Boundary: 19 visible + 1 masked -> the 20th visible slot is still free (201 Created)
+    await http()
+      .post('/api/users/me/ai-agents')
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({ handle: 'anon.coder-20', displayName: 'Anon Coder 20' })
+      .expect(201);
+
+    // The 21st visible agent is still rejected: masked rows never count
+    const twentyFirst = await http()
+      .post('/api/users/me/ai-agents')
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({ handle: 'anon.coder-21', displayName: 'Anon Coder 21' })
+      .expect(422);
+    expect(twentyFirst.body.code).toBe('AGENT_QUOTA_EXCEEDED');
+
+    const countRows = await e2e.dataSource.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM users WHERE owner_user_id = $1 AND is_bot = true AND masked_at IS NULL`,
+      [ownerId],
+    );
+    expect(countRows[0]!.count).toBe(20);
+  });
+
   it('TC13: rejects case-insensitive duplicate handle across owners with 409 AGENT_HANDLE_TAKEN', async () => {
     await createUser(e2e, 'user-a@openplany.dev');
     await createUser(e2e, 'user-b@openplany.dev');
@@ -210,6 +266,94 @@ describe('Personal AI Agents API (/api/users/me/ai-agents, TC01–TC06, TC10–T
 
     expect(dup.body.code).toBe('AGENT_HANDLE_TAKEN');
     expect(dup.body.fields?.handle).toBeTypeOf('string');
+  });
+
+  it('TC13: maps concurrent same-handle creations from different owners to one 201 and 409 AGENT_HANDLE_TAKEN with zero 5xx and exactly one persisted row', async () => {
+    const emails = [1, 2, 3, 4, 5].map(
+      (n) => `handle-race-${n}@openplany.dev`,
+    );
+    const cookies: string[] = [];
+    for (const email of emails) {
+      await createUser(e2e, email);
+      cookies.push(await signInCookie(e2e, email));
+    }
+    const seedOwnerId = await createUser(
+      e2e,
+      'handle-race-seed@openplany.dev',
+    );
+
+    // Park every concurrent creation on an uncommitted duplicate handle, then
+    // roll the seed row back so the five inserts race each other on
+    // users_username_lower_key: the losers hit the PostgreSQL unique violation,
+    // which must map to 409 AGENT_HANDLE_TAKEN, never a 500.
+    const queryRunner = e2e.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    let responsesPromise: Promise<Response[]>;
+    try {
+      await queryRunner.startTransaction();
+      await queryRunner.query(
+        `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+         VALUES ('!bot-unusable', $1, NULL, $2, true, true, true, $3)`,
+        ['race.handle-clash', 'Race Seed Bot', seedOwnerId],
+      );
+      const xactRows: { xid: string }[] = await queryRunner.query(
+        `SELECT pg_current_xact_id()::text AS xid`,
+      );
+      const holderXid = xactRows[0]!.xid;
+
+      responsesPromise = Promise.all(
+        cookies.map((cookie, index) =>
+          http()
+            .post('/api/users/me/ai-agents')
+            .set('Cookie', cookie)
+            .set('Origin', ORIGIN)
+            .send({
+              handle: 'race.handle-clash',
+              displayName: `Handle Race ${index + 1}`,
+            }),
+        ),
+      );
+
+      // Wait until all five inserts are queued on the uncommitted row.
+      const deadline = Date.now() + 8_000;
+      for (;;) {
+        const waiterRows: { count: number }[] = await queryRunner.query(
+          `SELECT count(*)::int AS count FROM pg_locks
+           WHERE locktype = 'transactionid' AND transactionid = $1::xid AND NOT granted`,
+          [holderXid],
+        );
+        if (waiterRows[0]!.count >= cookies.length) break;
+        if (Date.now() > deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    } finally {
+      await queryRunner.rollbackTransaction();
+      await queryRunner.release();
+    }
+
+    // Rolling back releases the parked inserts to race each other: exactly one
+    // winner commits (201) while every loser gets the unique-violation mapping.
+    const responses = await responsesPromise;
+    expect(responses).toHaveLength(5);
+    const created = responses.filter((r) => r.status === 201);
+    const rejected = responses.filter((r) => r.status === 409);
+    expect(created).toHaveLength(1);
+    expect(rejected).toHaveLength(4);
+
+    // Zero 5xx: every response is the single 201 or a 409 conflict.
+    for (const res of responses) {
+      expect(res.status).toBeLessThan(500);
+    }
+    for (const res of rejected) {
+      expect(res.body.code).toBe('AGENT_HANDLE_TAKEN');
+      expect(res.body.fields?.handle).toBeTypeOf('string');
+    }
+
+    const countRows = await e2e.dataSource.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM users WHERE username = $1 AND is_bot = true`,
+      ['race.handle-clash'],
+    );
+    expect(countRows[0]!.count).toBe(1);
   });
 
   it('TC14: excludes child AI agents from /api/admin/users, member-candidates, and web sign-in', async () => {

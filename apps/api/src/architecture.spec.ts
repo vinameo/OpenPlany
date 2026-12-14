@@ -338,16 +338,24 @@ describe('Architecture', () => {
     );
     expect(postRoutes).toEqual([]);
 
-    const allowedLimiters = [
+    // Exact guard chain per route: the read limiter belongs to the list route
+    // and the write limiter to the status route — swapping them must fail.
+    const listRoute = adminAgentRoutes.find(
+      (r) => r.key === 'GET /admin/ai-agents',
+    );
+    const statusRoute = adminAgentRoutes.find(
+      (r) => r.key === 'PATCH /admin/ai-agents/:agentId/status',
+    );
+    expect(listRoute?.guards).toEqual([
+      SessionGuard,
       AdminUsersReadRateLimitGuard,
+      InstanceAdminGuard,
+    ]);
+    expect(statusRoute?.guards).toEqual([
+      SessionGuard,
       AdminUsersWriteRateLimitGuard,
-    ];
-    for (const route of adminAgentRoutes) {
-      expect(route.guards).toHaveLength(3);
-      expect(route.guards[0]).toBe(SessionGuard);
-      expect(allowedLimiters).toContain(route.guards[1]);
-      expect(route.guards[2]).toBe(InstanceAdminGuard);
-    }
+      InstanceAdminGuard,
+    ]);
   });
 
   it('TC28: enforces MyAiAgentsWriteRateLimitGuard on non-GET /users/me/ai-agents* routes and project_ai_agent_write bucket on non-GET project AI agent routes', () => {
@@ -357,8 +365,10 @@ describe('Architecture', () => {
     );
     expect(nonGetMyAgentRoutes.length).toBe(4);
     for (const route of nonGetMyAgentRoutes) {
-      expect(route.guards).toContain(SessionGuard);
-      expect(route.guards).toContain(MyAiAgentsWriteRateLimitGuard);
+      expect(route.guards).toEqual([
+        SessionGuard,
+        MyAiAgentsWriteRateLimitGuard,
+      ]);
     }
 
     const isProjectAiAgentPath = (path: string): boolean =>
