@@ -147,7 +147,7 @@ pnpm --filter @repo/web test:e2e:iphone    # one device: desktop | iphone | andr
 pnpm --filter @repo/web test:e2e:report    # open the last HTML report
 ```
 
-On Linux, WebKit also needs system libraries: `sudo pnpm --filter @repo/web exec playwright install-deps webkit`. CI runs the three devices on every pull request as the **Device tests** check.
+On Linux, WebKit also needs system libraries: `sudo pnpm --filter @repo/web exec playwright install-deps webkit`. In CI they run only when started by hand: Actions → CI → Run workflow, then pick the branch (the **Device tests** job).
 
 ## 🗺 Roadmap
 

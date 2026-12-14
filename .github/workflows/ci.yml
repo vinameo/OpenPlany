@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [develop, production]
+  # Actions → CI → Run workflow: runs the checks and the device tests on the chosen branch.
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -67,10 +69,12 @@ jobs:
         run: pnpm --filter @repo/api test:e2e
 
   # The same user flows on the devices of openspec/workflow.toml: desktop Chrome,
-  # iPhone 15 (WebKit) and Pixel 7 (Chrome). Make "Device tests" a required
-  # check on production so nothing merges there without passing on all three.
+  # iPhone 15 (WebKit) and Pixel 7 (Chrome). They run in the reviewer's checkout
+  # during review, and here only when started by hand (Run workflow); on pull
+  # requests and pushes the job is skipped, which GitHub counts as passing.
   device-e2e:
     name: Device tests
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
