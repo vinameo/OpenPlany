@@ -121,4 +121,19 @@ export class User {
 
   @Column({ name: 'owner_user_id', type: 'uuid', nullable: true })
   ownerUserId: string | null;
+
+  /** Instance admin hold (Change 0005): set by admin deactivation, cleared by admin activation. */
+  @Column({
+    name: 'admin_deactivated_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  adminDeactivatedAt: Date | null;
+
+  @Column({
+    name: 'admin_deactivated_by_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  adminDeactivatedById: string | null;
 }

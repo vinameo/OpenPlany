@@ -98,6 +98,7 @@ describe('AiAgentsService & CreateAiAgentDto handle boundaries', () => {
     handle: 'binh.coder-1',
     displayName: 'Binh Coder 1',
     isActive: true,
+    deactivatedByAdmin: false,
     enabledProjectCount: 0,
     createdAt: fixedNow.toISOString(),
     updatedAt: fixedNow.toISOString(),
@@ -188,6 +189,22 @@ describe('AiAgentsService & CreateAiAgentDto handle boundaries', () => {
     ).rejects.toMatchObject({
       code: 'AGENT_NOT_FOUND',
     });
+
+    // Change 0005: an Instance admin hold refuses the owner's reactivation
+    repo.updateResult = { kind: 'admin_deactivated' };
+    const heldErr = await service
+      .updateMine(
+        'owner-1',
+        sampleAgent.id,
+        Object.assign(new UpdateAiAgentDto(), {
+          displayName: 'New name',
+          isActive: true,
+        }),
+      )
+      .catch((err: unknown) => err);
+    expect(heldErr).toBeInstanceOf(ApiException);
+    expect((heldErr as ApiException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+    expect((heldErr as ApiException).code).toBe('AGENT_DEACTIVATED_BY_ADMIN');
 
     repo.updateResult = {
       kind: 'updated',
