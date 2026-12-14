@@ -14,6 +14,12 @@ import { UsersRoute } from "./features/admin/users/UsersRoute";
 import { USERS_PATH } from "./features/admin/users/usersPaths";
 import { RolesAndPermissionsRoute } from "./features/admin/roles/RolesAndPermissionsRoute";
 import { ROLES_AND_PERMISSIONS_PATH } from "./features/admin/roles/rolesOverview";
+import { AdminAiAgentsPage } from "./features/aiAgents/AdminAiAgentsPage";
+import { PersonalAiAgentsPage } from "./features/aiAgents/PersonalAiAgentsPage";
+import {
+  ADMIN_AI_AGENTS_PATH,
+  AI_AGENTS_PATH,
+} from "./features/aiAgents/aiAgentPaths";
 import { CreateWorkspaceRoute } from "./features/workspaces/create/CreateWorkspaceRoute";
 import { HomeIcon } from "./features/workspaces/icons";
 import { HomeRedirect } from "./features/workspaces/routes/HomeRedirect";
@@ -58,6 +64,8 @@ export const appRoutes: RouteObject[] = [
                 path: ROLES_AND_PERMISSIONS_PATH,
                 element: <RolesAndPermissionsRoute />,
               },
+              { path: AI_AGENTS_PATH, element: <PersonalAiAgentsPage /> },
+              { path: ADMIN_AI_AGENTS_PATH, element: <AdminAiAgentsPage /> },
               {
                 path: "/:workspaceSlug",
                 element: <WorkspaceLayout />,
@@ -208,6 +216,18 @@ export const appRoutes: RouteObject[] = [
                               import("./features/projects/settings/settingsRoutes").then(
                                 (m) => ({
                                   Component: m.ProjectMembersSettingsRoute,
+                                }),
+                              ),
+                          },
+                          {
+                            path: "ai-agents",
+                            handle: {
+                              settingsSection: "ai-agents",
+                            } satisfies SettingsSectionHandle,
+                            lazy: () =>
+                              import("./features/projects/settings/settingsRoutes").then(
+                                (m) => ({
+                                  Component: m.ProjectAiAgentsSettingsRoute,
                                 }),
                               ),
                           },

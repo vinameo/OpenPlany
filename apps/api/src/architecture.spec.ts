@@ -27,6 +27,8 @@ import {
   AdminUsersReadRateLimitGuard,
   AdminUsersWriteRateLimitGuard,
 } from './admin/adminUsersRateLimitGuards.js';
+import { AdminAiAgentsController } from './admin/aiAgents/adminAiAgents.controller.js';
+import { MyAiAgentsWriteRateLimitGuard } from './aiAgents/myAiAgentsWriteRateLimitGuard.js';
 
 /**
  * Fitness functions: rules that every endpoint, present and future, must keep.
@@ -193,6 +195,7 @@ describe('Architecture', () => {
       'projects/access/projectAccessResolver.ts',
       'projects/access/projectAccessGuard.ts',
       'projects/projects.service.ts',
+      'aiAgents/aiAgents.service.ts',
     ]);
     const callers = sourceFiles(SRC, '.ts')
       .filter((f) => !f.endsWith('.spec.ts'))
@@ -316,6 +319,79 @@ describe('Architecture', () => {
     for (const route of nonGetStateRoutes) {
       expect((route.writeLimit as WriteLimit | undefined)?.bucket).toBe(
         'state_write',
+      );
+    }
+  });
+
+  it('TC28: defines no class-level guards on AdminAiAgentsController, enforces exact 3-guard chain, and prohibits POST /admin/ai-agents* creation routes', () => {
+    const classGuards =
+      Reflect.getMetadata(GUARDS_METADATA, AdminAiAgentsController) ?? [];
+    expect(classGuards).toEqual([]);
+
+    const adminAgentRoutes = routes.filter((r) =>
+      r.path.startsWith('/admin/ai-agents'),
+    );
+    expect(adminAgentRoutes.length).toBe(2);
+
+    const postRoutes = adminAgentRoutes.filter((r) =>
+      r.key.startsWith('POST '),
+    );
+    expect(postRoutes).toEqual([]);
+
+    // Exact guard chain per route: the read limiter belongs to the list route
+    // and the write limiter to the status route — swapping them must fail.
+    const listRoute = adminAgentRoutes.find(
+      (r) => r.key === 'GET /admin/ai-agents',
+    );
+    const statusRoute = adminAgentRoutes.find(
+      (r) => r.key === 'PATCH /admin/ai-agents/:agentId/status',
+    );
+    expect(listRoute?.guards).toEqual([
+      SessionGuard,
+      AdminUsersReadRateLimitGuard,
+      InstanceAdminGuard,
+    ]);
+    expect(statusRoute?.guards).toEqual([
+      SessionGuard,
+      AdminUsersWriteRateLimitGuard,
+      InstanceAdminGuard,
+    ]);
+  });
+
+  it('TC28: enforces MyAiAgentsWriteRateLimitGuard on non-GET /users/me/ai-agents* routes and project_ai_agent_write bucket on non-GET project AI agent routes', () => {
+    const nonGetMyAgentRoutes = routes.filter(
+      (r) =>
+        !r.key.startsWith('GET ') && r.path.startsWith('/users/me/ai-agents'),
+    );
+    expect(nonGetMyAgentRoutes.length).toBe(4);
+    for (const route of nonGetMyAgentRoutes) {
+      expect(route.guards).toEqual([
+        SessionGuard,
+        MyAiAgentsWriteRateLimitGuard,
+      ]);
+    }
+
+    const isProjectAiAgentPath = (path: string): boolean =>
+      path === '/workspaces/:slug/projects/:identifier/ai-agents' ||
+      path.startsWith('/workspaces/:slug/projects/:identifier/ai-agents/');
+
+    const bucketRoutes = routes.filter(
+      (r) =>
+        (r.writeLimit as WriteLimit | undefined)?.bucket ===
+        'project_ai_agent_write',
+    );
+    expect(bucketRoutes.length).toBe(2);
+    for (const route of bucketRoutes) {
+      expect(isProjectAiAgentPath(route.path)).toBe(true);
+    }
+
+    const nonGetProjectAgentRoutes = routes.filter(
+      (r) => !r.key.startsWith('GET ') && isProjectAiAgentPath(r.path),
+    );
+    expect(nonGetProjectAgentRoutes.length).toBe(2);
+    for (const route of nonGetProjectAgentRoutes) {
+      expect((route.writeLimit as WriteLimit | undefined)?.bucket).toBe(
+        'project_ai_agent_write',
       );
     }
   });

@@ -47,6 +47,7 @@ describe("UserMenu (vi)", () => {
 
     expect(screen.getByText("Sửa hồ sơ")).toBeInTheDocument();
     expect(screen.getByText("Đổi mật khẩu")).toBeInTheDocument();
+    expect(screen.getByText("AI Agents")).toBeInTheDocument();
     expect(screen.getByText("Đăng xuất")).toBeInTheDocument();
   });
 });

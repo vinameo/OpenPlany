@@ -2,10 +2,12 @@ import { Menu, ScrollArea, Text, UnstyledButton } from "@mantine/core";
 import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { WORKSPACE_ROLE_LABELS, type WorkspaceResponse } from "@repo/contracts";
+import { ADMIN_AI_AGENTS_PATH } from "../../aiAgents/aiAgentPaths";
 import { useAuth } from "../../auth/useAuth";
 import { ROLES_AND_PERMISSIONS_PATH } from "../../admin/roles/rolesOverview";
 import { USERS_PATH } from "../../admin/users/usersPaths";
 import {
+  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   PlusIcon,
@@ -165,6 +167,12 @@ export function WorkspaceSwitcher({
               <Text size="sm">
                 {t("workspace:switcher.rolesAndPermissions")}
               </Text>
+            </Menu.Item>
+            <Menu.Item
+              leftSection={<BotIcon />}
+              onClick={() => navigate(ADMIN_AI_AGENTS_PATH)}
+            >
+              <Text size="sm">{t("workspace:switcher.aiAgents")}</Text>
             </Menu.Item>
           </>
         )}

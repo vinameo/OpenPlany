@@ -86,6 +86,9 @@ export const RESERVED_WORKSPACE_SLUG_LIST = [
   "profile",
   "settings",
   "accounts",
+  "ai-agents",
+  "agents",
+  "mcp",
   // Infrastructure & static resources
   "slug-check",
   "api",

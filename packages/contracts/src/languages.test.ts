@@ -233,4 +233,16 @@ describe("Terminology checks (INV-12, AC-13, RQ B10)", () => {
       }
     }
   });
+
+  it("TC09: ensures aiAgent catalog addresses Vietnamese users as 'bạn' and preserves CONTEXT.md English terms", () => {
+    expect(vi.profile["userMenu.aiAgents"]).toBe("AI Agents");
+    expect(vi.project["settings.sections.aiAgents"]).toBe("AI Agents");
+    expect(vi.workspace["switcher.aiAgents"]).toBe("AI Agents");
+    expect(vi.aiAgent["personal.subtitle"]).toContain("bạn");
+    expect(vi.aiAgent["errors.quotaExceeded"]).toContain("Bạn");
+    expect(vi.aiAgent["personal.back"]).toContain("Workspace");
+    expect(vi.aiAgent["personal.blockedHint"]).toContain("Project Admin");
+    expect(vi.aiAgent["personal.blockedHint"]).toContain("Workspace Admin");
+    expect(vi.aiAgent["admin.subtitle"]).toContain("OpenPlany");
+  });
 });

@@ -12,6 +12,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module.js';
 import { WorkItemsModule } from './workItems/workItems.module.js';
 import { StatesModule } from './states/states.module.js';
 import { PrioritiesModule } from './priorities/priorities.module.js';
+import { AiAgentsModule } from './aiAgents/aiAgents.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { PrioritiesModule } from './priorities/priorities.module.js';
     WorkItemsModule,
     StatesModule,
     PrioritiesModule,
+    AiAgentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

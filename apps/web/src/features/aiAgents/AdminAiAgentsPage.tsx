@@ -1,0 +1,367 @@
+import { useCallback, useMemo, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  NativeSelect,
+  Pagination,
+  Paper,
+  Skeleton,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+} from "@mantine/core";
+import { Navigate, useSearchParams } from "react-router";
+import { useTranslation } from "react-i18next";
+import {
+  ADMIN_AI_AGENT_STATUSES,
+  ADMIN_USERS_PAGE_SIZE,
+  type AdminAiAgentListQuery,
+  type AdminAiAgentResponse,
+  type AdminAiAgentStatusFilter,
+} from "@repo/contracts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle";
+import { languageLocale } from "../../i18n";
+import { AdminPageLayout } from "../admin/AdminPageLayout";
+import { useAuth } from "../auth/useAuth";
+import { SearchIcon } from "../workspaces/icons";
+import { AiAgentIdentityCell, AiAgentSponsorCell } from "./AiAgentCells";
+import { mapAiAgentMutationError } from "./aiAgentErrors";
+import {
+  useAdminAiAgentsQuery,
+  useUpdateAdminAiAgentStatusMutation,
+} from "./api/aiAgentQueries";
+import classes from "./AdminAiAgentsPage.module.css";
+
+function parseAdminAiAgentParams(
+  searchParams: URLSearchParams,
+): Required<AdminAiAgentListQuery> {
+  const search = searchParams.get("search") ?? "";
+  const rawStatus = searchParams.get("status");
+  const status: AdminAiAgentStatusFilter =
+    rawStatus &&
+    (ADMIN_AI_AGENT_STATUSES as readonly string[]).includes(rawStatus)
+      ? (rawStatus as AdminAiAgentStatusFilter)
+      : "all";
+  const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+  return { search, status, page };
+}
+
+function toAdminAiAgentSearchParams(
+  params: Required<AdminAiAgentListQuery>,
+): URLSearchParams {
+  const next = new URLSearchParams();
+  if (params.search.trim().length > 0) {
+    next.set("search", params.search);
+  }
+  if (params.status !== "all") {
+    next.set("status", params.status);
+  }
+  if (params.page > 1) {
+    next.set("page", String(params.page));
+  }
+  return next;
+}
+
+export function AdminAiAgentsPage() {
+  const { t } = useTranslation();
+  useDocumentTitle(t("aiAgent:admin.documentTitle"));
+
+  const { state: authState } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [pendingAgentId, setPendingAgentId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const params = useMemo(
+    () => parseAdminAiAgentParams(searchParams),
+    [searchParams],
+  );
+
+  const updateParams = useCallback(
+    (next: Required<AdminAiAgentListQuery>) => {
+      setSearchParams(toAdminAiAgentSearchParams(next), { replace: true });
+    },
+    [setSearchParams],
+  );
+
+  const isInstanceAdmin =
+    authState.status === "authenticated" &&
+    authState.session.user.isInstanceAdmin;
+
+  const listQuery = useAdminAiAgentsQuery(params, isInstanceAdmin);
+  const statusMutation = useUpdateAdminAiAgentStatusMutation();
+
+  if (authState.status === "authenticated" && !isInstanceAdmin) {
+    return <Navigate to="/" replace />;
+  }
+
+  if (authState.status === "loading") {
+    return (
+      <AdminPageLayout maxWidth={1200}>
+        <Stack gap="md">
+          <Skeleton height={36} width={220} />
+          <Skeleton height={320} />
+        </Stack>
+      </AdminPageLayout>
+    );
+  }
+
+  const total = listQuery.data?.total ?? 0;
+  const pageSize = listQuery.data?.pageSize ?? ADMIN_USERS_PAGE_SIZE;
+  const totalPages = Math.ceil(total / pageSize);
+  const items = listQuery.data?.items ?? [];
+  const hasActiveFilters =
+    params.search.trim().length > 0 || params.status !== "all";
+
+  const countBadge = (
+    <Badge
+      variant="light"
+      color="gray"
+      size="sm"
+      aria-label={t("aiAgent:admin.count", { count: total })}
+    >
+      {total}
+    </Badge>
+  );
+
+  const dateFormatter = new Intl.DateTimeFormat(languageLocale(), {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+
+  async function handleToggleStatus(
+    agent: AdminAiAgentResponse,
+    nextActive: boolean,
+  ) {
+    setActionError(null);
+    setPendingAgentId(agent.id);
+    try {
+      await statusMutation.mutateAsync({
+        agentId: agent.id,
+        isActive: nextActive,
+      });
+    } catch (err: unknown) {
+      setActionError(mapAiAgentMutationError(err, t).message);
+    } finally {
+      setPendingAgentId(null);
+    }
+  }
+
+  const from = total === 0 ? 0 : (params.page - 1) * pageSize + 1;
+  const to = Math.min(params.page * pageSize, total);
+
+  const statusOptions = [
+    { value: "all", label: t("aiAgent:admin.statusAll") },
+    { value: "active", label: t("aiAgent:admin.statusActive") },
+    { value: "inactive", label: t("aiAgent:admin.statusInactive") },
+  ];
+
+  return (
+    <AdminPageLayout
+      title={t("aiAgent:admin.title")}
+      subtitle={t("aiAgent:admin.subtitle")}
+      badge={countBadge}
+      maxWidth={1200}
+    >
+      <div className={classes.container}>
+        <div className={classes.toolbar}>
+          <TextInput
+            className={classes.searchInput}
+            leftSection={<SearchIcon width={16} height={16} />}
+            placeholder={t("aiAgent:admin.searchPlaceholder")}
+            aria-label={t("aiAgent:admin.searchAriaLabel")}
+            value={params.search}
+            onChange={(event) =>
+              updateParams({
+                ...params,
+                search: event.currentTarget.value,
+                page: 1,
+              })
+            }
+          />
+
+          <NativeSelect
+            className={classes.statusSelect}
+            aria-label={t("aiAgent:admin.statusFilterLabel")}
+            value={params.status}
+            data={statusOptions}
+            onChange={(event) =>
+              updateParams({
+                ...params,
+                status: event.currentTarget.value as AdminAiAgentStatusFilter,
+                page: 1,
+              })
+            }
+          />
+        </div>
+
+        {actionError && (
+          <Alert color="red" role="alert">
+            {actionError}
+          </Alert>
+        )}
+
+        {listQuery.isLoading ? (
+          <Paper
+            withBorder
+            p="lg"
+            radius="md"
+            role="status"
+            aria-label={t("aiAgent:admin.loading")}
+          >
+            <Group gap="sm">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                {t("aiAgent:admin.loading")}
+              </Text>
+            </Group>
+          </Paper>
+        ) : listQuery.isError ? (
+          <Alert color="red" role="alert">
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm">{t("aiAgent:admin.loadError")}</Text>
+              <Button
+                variant="default"
+                size="xs"
+                onClick={() => void listQuery.refetch()}
+              >
+                {t("common:actions.tryAgain")}
+              </Button>
+            </Stack>
+          </Alert>
+        ) : items.length === 0 ? (
+          <Paper withBorder p="xl" radius="md">
+            <Stack gap="xs" align="center">
+              <Text fw={600}>{t("aiAgent:admin.emptyTitle")}</Text>
+              <Text size="sm" c="dimmed" ta="center">
+                {t("aiAgent:admin.emptyDescription")}
+              </Text>
+              {hasActiveFilters && (
+                <Button
+                  variant="default"
+                  size="xs"
+                  mt="xs"
+                  onClick={() =>
+                    updateParams({ search: "", status: "all", page: 1 })
+                  }
+                >
+                  {t("aiAgent:admin.clearFilters")}
+                </Button>
+              )}
+            </Stack>
+          </Paper>
+        ) : (
+          <>
+            <Paper withBorder radius="md" className={classes.tableWrapper}>
+              <Table
+                verticalSpacing="sm"
+                horizontalSpacing="md"
+                aria-label={t("aiAgent:admin.tableAriaLabel")}
+              >
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>{t("aiAgent:admin.colAgent")}</Table.Th>
+                    <Table.Th>{t("aiAgent:admin.colSponsor")}</Table.Th>
+                    <Table.Th>{t("aiAgent:admin.colProjects")}</Table.Th>
+                    <Table.Th>{t("aiAgent:admin.colStatus")}</Table.Th>
+                    <Table.Th>{t("aiAgent:admin.colCreated")}</Table.Th>
+                    <Table.Th>{t("aiAgent:admin.colActions")}</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {items.map((agent) => {
+                    const isPending = pendingAgentId === agent.id;
+                    return (
+                      <Table.Tr key={agent.id}>
+                        <Table.Td>
+                          <AiAgentIdentityCell
+                            handle={agent.handle}
+                            displayName={agent.displayName}
+                          />
+                        </Table.Td>
+                        <Table.Td>
+                          <AiAgentSponsorCell owner={agent.owner} />
+                        </Table.Td>
+                        <Table.Td>
+                          <Text size="sm">{agent.enabledProjectCount}</Text>
+                        </Table.Td>
+                        <Table.Td>
+                          <Badge
+                            size="sm"
+                            variant="light"
+                            color={agent.isActive ? "teal" : "gray"}
+                          >
+                            {agent.isActive
+                              ? t("aiAgent:badge.active")
+                              : t("aiAgent:badge.inactive")}
+                          </Badge>
+                        </Table.Td>
+                        <Table.Td>
+                          <Text size="sm" c="dimmed">
+                            {dateFormatter.format(new Date(agent.createdAt))}
+                          </Text>
+                        </Table.Td>
+                        <Table.Td>
+                          {agent.isActive ? (
+                            <Button
+                              color="red"
+                              variant="light"
+                              size="xs"
+                              disabled={isPending}
+                              aria-label={t(
+                                "aiAgent:admin.deactivateAriaLabel",
+                                { handle: agent.handle },
+                              )}
+                              onClick={() =>
+                                void handleToggleStatus(agent, false)
+                              }
+                            >
+                              {t("aiAgent:admin.deactivateButton")}
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="default"
+                              size="xs"
+                              disabled={isPending}
+                              aria-label={t("aiAgent:admin.activateAriaLabel", {
+                                handle: agent.handle,
+                              })}
+                              onClick={() =>
+                                void handleToggleStatus(agent, true)
+                              }
+                            >
+                              {t("aiAgent:admin.activateButton")}
+                            </Button>
+                          )}
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+            </Paper>
+
+            {totalPages > 1 && (
+              <Group justify="space-between" align="center" wrap="wrap">
+                <Text size="sm" c="dimmed">
+                  {t("aiAgent:admin.showing", { from, to, total })}
+                </Text>
+                <Pagination
+                  value={params.page}
+                  total={totalPages}
+                  size="sm"
+                  onChange={(page) => updateParams({ ...params, page })}
+                />
+              </Group>
+            )}
+          </>
+        )}
+      </div>
+    </AdminPageLayout>
+  );
+}

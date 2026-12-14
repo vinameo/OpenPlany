@@ -92,6 +92,15 @@ describe("contracts workspace helpers", () => {
     expect(workspaceSlugProblem("roles-and-permissions")).toBe("RESERVED");
   });
 
+  it("TC09: marks ai-agents, agents, and mcp as RESERVED workspace slugs", () => {
+    expect(RESERVED_WORKSPACE_SLUGS.has("ai-agents")).toBe(true);
+    expect(RESERVED_WORKSPACE_SLUGS.has("agents")).toBe(true);
+    expect(RESERVED_WORKSPACE_SLUGS.has("mcp")).toBe(true);
+    expect(workspaceSlugProblem("ai-agents")).toBe("RESERVED");
+    expect(workspaceSlugProblem("agents")).toBe("RESERVED");
+    expect(workspaceSlugProblem("mcp")).toBe("RESERVED");
+  });
+
   it("verifies workspace role ranks, labels, and summaries", async () => {
     const {
       WORKSPACE_ROLES,

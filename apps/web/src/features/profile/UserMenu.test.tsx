@@ -54,7 +54,12 @@ describe("UserMenu", () => {
     // Menu items
     const menuItems = await screen.findAllByRole("menuitem");
     const itemTexts = menuItems.map((item) => item.textContent?.trim());
-    expect(itemTexts).toEqual(["Edit profile", "Change password", "Sign out"]);
+    expect(itemTexts).toEqual([
+      "Edit profile",
+      "Change password",
+      "AI Agents",
+      "Sign out",
+    ]);
 
     // Sign out is colored red
     const signOutItem = screen.getByRole("menuitem", { name: "Sign out" });

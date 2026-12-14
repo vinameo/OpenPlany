@@ -47,11 +47,24 @@ describe('Auth (e2e)', () => {
     flags: Record<string, boolean | string> = {},
     hash = passwordHash,
   ): Promise<void> {
-    const columns = Object.keys(flags);
+    const effectiveFlags = { ...flags };
+    if (
+      effectiveFlags.is_bot === true &&
+      effectiveFlags.owner_user_id === undefined
+    ) {
+      const sponsor = await e2e.dataSource.query<{ id: string }[]>(
+        `INSERT INTO users (email, username, password, display_name)
+         VALUES ('bot-sponsor@openplany.dev', 'bot_sponsor_user', $1, 'Bot Sponsor')
+         RETURNING id`,
+        [hash],
+      );
+      effectiveFlags.owner_user_id = sponsor[0]!.id;
+    }
+    const columns = Object.keys(effectiveFlags);
     await e2e.dataSource.query(
       `INSERT INTO users (email, username, password, display_name${columns.map((c) => `, ${c}`).join('')})
        VALUES ($1, $1, $2, 'An Nguyen'${columns.map((_, i) => `, $${i + 3}`).join('')})`,
-      [email, hash, ...Object.values(flags)],
+      [email, hash, ...Object.values(effectiveFlags)],
     );
   }
 

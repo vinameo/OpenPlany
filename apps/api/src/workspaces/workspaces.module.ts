@@ -42,6 +42,7 @@ import { RolesModule } from '../roles/roles.module.js';
 import { Project } from '../projects/entities/project.entity.js';
 import { ProjectMember } from '../projects/entities/projectMember.entity.js';
 import { ProjectMemberRoleHistory } from '../projects/entities/projectMemberRoleHistory.entity.js';
+import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity.js';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { ProjectMemberRoleHistory } from '../projects/entities/projectMemberRole
       Project,
       ProjectMember,
       ProjectMemberRoleHistory,
+      AgentProjectScope,
     ]),
   ],
   controllers: [WorkspacesController, WorkspaceMembersController],

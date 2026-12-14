@@ -1,0 +1,25 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-md);
+}
+
+.toolbar {
+  display: flex;
+  gap: var(--mantine-spacing-sm);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 240px;
+}
+
+.statusSelect {
+  min-width: 160px;
+}
+
+.tableWrapper {
+  overflow-x: auto;
+}

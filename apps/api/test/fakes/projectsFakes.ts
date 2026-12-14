@@ -1,7 +1,6 @@
 import {
   PROJECT_LIST_MAX,
   type ProjectAccess,
-  type ProjectAccessInput,
   type ProjectRole,
   type WorkspaceRole,
 } from '@repo/contracts';
@@ -12,6 +11,7 @@ import {
   type AccessibleProjectList,
   type ProjectLookup,
   type ProjectViewer,
+  type ResolvedMembershipInput,
 } from '../../src/projects/access/projectAccessResolver.js';
 import type {
   ProjectMemberRow,
@@ -79,11 +79,11 @@ export class FakeProjectAccessResolver extends ProjectAccessResolver {
 
   /** What forMembership returns. */
   public membershipAccess: ProjectAccess | null = null;
-  public lastMembership?: ProjectAccessInput;
+  public lastMembership?: ResolvedMembershipInput;
 
   async forMembership(
     _manager: EntityManager,
-    membership: ProjectAccessInput,
+    membership: ResolvedMembershipInput,
   ): Promise<ProjectAccess | null> {
     this.lastMembership = membership;
     return this.membershipAccess;

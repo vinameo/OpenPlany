@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import {
+  AI_AGENT_DISPLAY_NAME_MAX,
+  AI_AGENT_DISPLAY_NAME_MIN,
+  AI_AGENT_ERROR_CODES,
+  AI_AGENT_HANDLE_MAX,
+  AI_AGENT_HANDLE_MIN,
+  AI_AGENTS_PAGE_MAX,
+  isValidAiAgentDisplayName,
+  isValidAiAgentHandle,
+  MAX_AI_AGENTS_PER_OWNER,
+  normalizeAiAgentDisplayName,
+  normalizeAiAgentHandle,
+  resolveEffectiveAgentProjectAccess,
+  suggestAiAgentHandlePrefix,
+  validateAiAgentHandle,
+} from "./aiAgent.js";
+import type { ProjectRolePermissions } from "./projectPermissions.js";
+import { DEFAULT_PROJECT_ACCESS_POLICIES } from "./testing.js";
+
+describe("aiAgent contracts (TC01–TC08)", () => {
+  it("exposes literal boundary constants from spec (L8)", () => {
+    expect(AI_AGENT_HANDLE_MIN).toBe(4);
+    expect(AI_AGENT_HANDLE_MAX).toBe(64);
+    expect(AI_AGENT_DISPLAY_NAME_MIN).toBe(1);
+    expect(AI_AGENT_DISPLAY_NAME_MAX).toBe(80);
+    expect(MAX_AI_AGENTS_PER_OWNER).toBe(20);
+    expect(AI_AGENTS_PAGE_MAX).toBe(100);
+    expect(AI_AGENT_ERROR_CODES).toEqual({
+      AGENT_HANDLE_INVALID: "AGENT_HANDLE_INVALID",
+      AGENT_HANDLE_TAKEN: "AGENT_HANDLE_TAKEN",
+      AGENT_QUOTA_EXCEEDED: "AGENT_QUOTA_EXCEEDED",
+      AGENT_NOT_FOUND: "AGENT_NOT_FOUND",
+      AGENT_SCOPE_EXCEEDS_OWNER_ROLE: "AGENT_SCOPE_EXCEEDS_OWNER_ROLE",
+      AGENT_BLOCKED_BY_PROJECT_ADMIN: "AGENT_BLOCKED_BY_PROJECT_ADMIN",
+    });
+  });
+
+  it("TC01: normalizes and accepts minimum valid 4-character dot-separated handle", () => {
+    const normalized = normalizeAiAgentHandle("  A.B1  ");
+    expect(normalized).toBe("a.b1");
+    expect(normalized.length).toBe(4);
+    expect(isValidAiAgentHandle(normalized)).toBe(true);
+    expect(validateAiAgentHandle("  A.B1  ")).toEqual({
+      ok: true,
+      handle: "a.b1",
+    });
+  });
+
+  it("TC02: rejects 3-character handle below minimum length with AGENT_HANDLE_INVALID", () => {
+    expect(isValidAiAgentHandle("a.b")).toBe(false);
+    expect(validateAiAgentHandle("a.b")).toEqual({
+      ok: false,
+      code: "AGENT_HANDLE_INVALID",
+    });
+  });
+
+  it("TC03: accepts maximum valid 64-character handle (31-char prefix + '.' + 32-char role)", () => {
+    const prefix = `a${"b".repeat(30)}`; // 31 chars
+    const role = `${"c".repeat(31)}1`; // 32 chars
+    const handle64 = `${prefix}.${role}`;
+    expect(handle64.length).toBe(64);
+    expect(isValidAiAgentHandle(handle64)).toBe(true);
+    expect(validateAiAgentHandle(handle64)).toEqual({
+      ok: true,
+      handle: handle64,
+    });
+  });
+
+  it("TC04: rejects 65-character, dotless, consecutive-dot, and trailing-separator handles", () => {
+    const handle65 = `a${"b".repeat(30)}.${"c".repeat(32)}1`;
+    expect(handle65.length).toBe(65);
+
+    const malformed = [
+      handle65,
+      "binhcoder",
+      "binh..coder",
+      "binh.co..der",
+      "binh.coder-",
+      "binh.coder_",
+      "binh.coder.",
+      "-binh.coder",
+      "_binh.coder",
+      ".binh.coder",
+      "binh.-coder",
+      "binh._coder",
+      "Binh.Coder", // unnormalized uppercase must fail raw isValidAiAgentHandle
+    ];
+
+    for (const bad of malformed) {
+      expect(isValidAiAgentHandle(bad), `Expected "${bad}" invalid`).toBe(
+        false,
+      );
+    }
+
+    for (const bad of [
+      handle65,
+      "binhcoder",
+      "binh..coder",
+      "binh.coder-",
+      "binh.coder_",
+      "binh.coder.",
+    ]) {
+      expect(validateAiAgentHandle(bad)).toEqual({
+        ok: false,
+        code: "AGENT_HANDLE_INVALID",
+      });
+    }
+  });
+
+  it("derives clean handle prefix suggestions from employee emails", () => {
+    expect(suggestAiAgentHandlePrefix("binh@openplany.dev")).toBe("binh.");
+    expect(suggestAiAgentHandlePrefix("binh.tran@openplany.dev")).toBe(
+      "binh-tran.",
+    );
+    expect(suggestAiAgentHandlePrefix("  Bình.Trần+dev@co.com ")).toBe(
+      "binh-tran-dev.",
+    );
+    expect(suggestAiAgentHandlePrefix("")).toBe("");
+    expect(suggestAiAgentHandlePrefix(null)).toBe("");
+  });
+
+  it("TC05: accepts displayName at 1 and 80 characters after trimming", () => {
+    expect(normalizeAiAgentDisplayName("  A  ")).toBe("A");
+    expect(isValidAiAgentDisplayName("  A  ")).toBe(true);
+
+    const eighty = `  ${"A".repeat(80)}  `;
+    expect(normalizeAiAgentDisplayName(eighty).length).toBe(80);
+    expect(isValidAiAgentDisplayName(eighty)).toBe(true);
+  });
+
+  it("TC06: rejects empty, 81-character, and control-character displayName values", () => {
+    expect(isValidAiAgentDisplayName("   ")).toBe(false);
+    expect(isValidAiAgentDisplayName("A".repeat(81))).toBe(false);
+    expect(isValidAiAgentDisplayName("Binh\u0000Bot")).toBe(false);
+    expect(isValidAiAgentDisplayName("Binh\nBot")).toBe(false);
+    expect(isValidAiAgentDisplayName("Binh\u200BBot")).toBe(false);
+  });
+
+  it("TC07: clamps agent effective role to lower scopedRole using DB ProjectRolePermissions", () => {
+    const customMatrix: ProjectRolePermissions = {
+      admin: ["project.settings.update", "project.members.manage"],
+      contributor: ["project.workitems.create", "project.comments.create"],
+      commenter: ["project.comments.create", "project.reactions.create"],
+      viewer: ["project.workitems.view"],
+    };
+
+    const access = resolveEffectiveAgentProjectAccess(
+      {
+        ownerWorkspaceRole: "admin",
+        ownerAssignedRole: null,
+        agentScopedRole: "commenter",
+      },
+      DEFAULT_PROJECT_ACCESS_POLICIES,
+      customMatrix,
+    );
+
+    expect(access).toEqual({
+      role: "commenter",
+      permissions: customMatrix.commenter,
+    });
+  });
+
+  it("TC08: dynamically clamps agent effective role when owner is demoted to viewer or removed", () => {
+    const customMatrix: ProjectRolePermissions = {
+      admin: ["project.settings.update"],
+      contributor: ["project.workitems.create"],
+      commenter: ["project.comments.create"],
+      viewer: ["project.workitems.view"],
+    };
+
+    const clampedToViewer = resolveEffectiveAgentProjectAccess(
+      {
+        ownerWorkspaceRole: "member",
+        ownerAssignedRole: "viewer",
+        agentScopedRole: "contributor",
+      },
+      DEFAULT_PROJECT_ACCESS_POLICIES,
+      customMatrix,
+    );
+    expect(clampedToViewer).toEqual({
+      role: "viewer",
+      permissions: customMatrix.viewer,
+    });
+
+    const ownerRemovedFromProject = resolveEffectiveAgentProjectAccess(
+      {
+        ownerWorkspaceRole: "member",
+        ownerAssignedRole: null,
+        agentScopedRole: "contributor",
+      },
+      DEFAULT_PROJECT_ACCESS_POLICIES,
+      customMatrix,
+    );
+    expect(ownerRemovedFromProject).toBeNull();
+
+    const ownerRemovedFromWorkspace = resolveEffectiveAgentProjectAccess(
+      {
+        ownerWorkspaceRole: null,
+        ownerAssignedRole: "contributor",
+        agentScopedRole: "contributor",
+      },
+      DEFAULT_PROJECT_ACCESS_POLICIES,
+      customMatrix,
+    );
+    expect(ownerRemovedFromWorkspace).toBeNull();
+
+    const scopeDisabled = resolveEffectiveAgentProjectAccess(
+      {
+        ownerWorkspaceRole: "admin",
+        ownerAssignedRole: null,
+        agentScopedRole: null,
+      },
+      DEFAULT_PROJECT_ACCESS_POLICIES,
+      customMatrix,
+    );
+    expect(scopeDisabled).toBeNull();
+  });
+});

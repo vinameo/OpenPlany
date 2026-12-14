@@ -353,9 +353,10 @@ describe('WorkspaceMembers (e2e)', () => {
     const botId = await createUser('cand-bot@openplany.dev', {
       is_superuser: false,
     });
-    await e2e.dataSource.query('UPDATE users SET is_bot = true WHERE id = $1', [
-      botId,
-    ]);
+    await e2e.dataSource.query(
+      'UPDATE users SET is_bot = true, owner_user_id = $2 WHERE id = $1',
+      [botId, memberId],
+    );
 
     // 5. Masked user
     const maskedId = await createUser('cand-masked@openplany.dev', {

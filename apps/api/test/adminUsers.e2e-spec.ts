@@ -714,12 +714,12 @@ describe('Admin Users (e2e)', () => {
       await e2e.dataSource.query(
         `INSERT INTO users (
           id, email, username, password, first_name, last_name, display_name,
-          is_superuser, is_staff, is_email_verified, is_active, is_bot, masked_at,
+          is_superuser, is_staff, is_email_verified, is_active, is_bot, owner_user_id, masked_at,
           created_at, updated_at
         ) VALUES (
-          '33333333-3333-4333-8333-333333333333', 'bot@openplany.dev', 'botuser',
+          '33333333-3333-4333-8333-333333333333', 'bot@openplany.dev', 'bot.user-1',
           $1, 'Bot', 'User', 'Bot User',
-          false, false, true, true, true, null,
+          false, false, true, true, true, '11111111-1111-4111-8111-111111111111', null,
           now(), now()
         )`,
         [passwordHash],
@@ -1195,13 +1195,13 @@ describe('Admin Users (e2e)', () => {
     });
 
     it('returns 404 USER_NOT_FOUND when target user is a bot', async () => {
-      await createDbUser('admin-bot@openplany.dev', true);
+      const adminId = await createDbUser('admin-bot@openplany.dev', true);
       const cookie = await signInCookie('admin-bot@openplany.dev');
 
       const botId = await createDbUser('bot-user@openplany.dev', false);
       await e2e.dataSource.query(
-        'UPDATE users SET is_bot = true WHERE id = $1',
-        [botId],
+        'UPDATE users SET is_bot = true, owner_user_id = $2 WHERE id = $1',
+        [botId, adminId],
       );
 
       const res = await http()

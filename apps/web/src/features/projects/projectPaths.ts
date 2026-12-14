@@ -18,6 +18,15 @@ export function projectSettingsPath(
     : base;
 }
 
+/** Named section route inside a project's settings. */
+export function projectSettingsSectionPath(
+  workspaceSlug: string,
+  identifier: string,
+  section: string,
+): string {
+  return projectSettingsPath(workspaceSlug, identifier, section);
+}
+
 export type CanonicalProjectIdentifier =
   | { kind: "canonical"; identifier: string }
   | { kind: "redirect"; identifier: string }

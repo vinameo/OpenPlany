@@ -4,6 +4,7 @@ import {
   isProjectRoleOutOfRange,
   PROJECT_LIST_MAX,
   PROJECT_ROLES,
+  resolveEffectiveAgentProjectAccess,
   resolveProjectAccess,
   type ProjectAccess,
   type ProjectAccessInput,
@@ -15,9 +16,13 @@ import {
 import {
   DataSource,
   In,
+  IsNull,
   type EntityManager,
   type FindOptionsWhere,
 } from 'typeorm';
+import { AgentProjectScope } from '../../aiAgents/entities/agentProjectScope.entity.js';
+import { User } from '../../auth/entities/user.entity.js';
+import { ACTIVE_USER } from '../../auth/repositories/usersRepository.js';
 import {
   loadRolePermissions,
   rolePermissionsKey,
@@ -32,7 +37,12 @@ export interface ProjectViewer {
   workspaceId: string;
   userId: string;
   workspaceRole: WorkspaceRole;
+  agentUserId?: string;
 }
+
+export type ResolvedMembershipInput = ProjectAccessInput & {
+  agentScopedRole?: ProjectRole | null;
+};
 
 export interface AccessibleProject {
   project: ProjectRow;
@@ -85,7 +95,7 @@ export abstract class ProjectAccessResolver {
    */
   abstract forMembership(
     manager: EntityManager,
-    membership: ProjectAccessInput,
+    membership: ResolvedMembershipInput,
   ): Promise<ProjectAccess | null>;
 
   /**
@@ -101,6 +111,7 @@ export abstract class ProjectAccessResolver {
 interface AccessScope {
   where: FindOptionsWhere<Project>;
   assignedRoles: ReadonlyMap<string, ProjectRole>;
+  agentScopedRoles: ReadonlyMap<string, ProjectRole> | null;
 }
 
 @Injectable()
@@ -238,13 +249,22 @@ export class TypeOrmProjectAccessResolver extends ProjectAccessResolver {
 
   async forMembership(
     manager: EntityManager,
-    membership: ProjectAccessInput,
+    membership: ResolvedMembershipInput,
   ): Promise<ProjectAccess | null> {
-    return resolveProjectAccess(
-      membership,
-      this.policyStore.policies(),
-      await loadProjectRoleMatrix(manager),
-    );
+    const policies = this.policyStore.policies();
+    const matrix = await loadProjectRoleMatrix(manager);
+    if (membership.agentScopedRole !== undefined) {
+      return resolveEffectiveAgentProjectAccess(
+        {
+          ownerWorkspaceRole: membership.workspaceRole,
+          ownerAssignedRole: membership.assignedRole,
+          agentScopedRole: membership.agentScopedRole,
+        },
+        policies,
+        matrix,
+      );
+    }
+    return resolveProjectAccess(membership, policies, matrix);
   }
 
   async filterAccessible(
@@ -258,11 +278,16 @@ export class TypeOrmProjectAccessResolver extends ProjectAccessResolver {
     const scope = await accessScope(manager, viewer, policies);
     if (scope === null) return new Set();
 
-    const candidateIds = hasImplicitProjectAccess(
+    const ownerAllowed = hasImplicitProjectAccess(
       policies[viewer.workspaceRole],
     )
       ? [...new Set(projectIds)]
       : [...new Set(projectIds.filter((id) => scope.assignedRoles.has(id)))];
+
+    const candidateIds =
+      scope.agentScopedRoles === null
+        ? ownerAllowed
+        : ownerAllowed.filter((id) => scope.agentScopedRoles!.has(id));
 
     if (candidateIds.length === 0) return new Set();
 
@@ -282,6 +307,8 @@ export class TypeOrmProjectAccessResolver extends ProjectAccessResolver {
 /**
  * Projects the viewer can see: every project of the workspace for roles with
  * implicit access, otherwise only projects with an active membership.
+ * When `viewer.agentUserId` is present, intersects with active unblocked
+ * `agent_project_scopes` rows and verifies both owner and agent satisfy `ACTIVE_USER`.
  * Returns null when the viewer can see none (no query needed).
  */
 async function accessScope(
@@ -290,6 +317,48 @@ async function accessScope(
   policies: ProjectAccessPolicies,
   projectId?: string,
 ): Promise<AccessScope | null> {
+  let agentScopedRoles: Map<string, ProjectRole> | null = null;
+
+  if (viewer.agentUserId !== undefined) {
+    const owner = await manager.findOne(User, {
+      select: { id: true },
+      where: {
+        ...ACTIVE_USER,
+        id: viewer.userId,
+        isBot: false,
+      },
+    });
+    if (owner === null) return null;
+
+    const agent = await manager.findOne(User, {
+      select: { id: true },
+      where: {
+        ...ACTIVE_USER,
+        id: viewer.agentUserId,
+        ownerUserId: viewer.userId,
+        isBot: true,
+      },
+    });
+    if (agent === null) return null;
+
+    const scopes = await manager.find(AgentProjectScope, {
+      select: { projectId: true, scopedRole: true },
+      where: {
+        workspaceId: viewer.workspaceId,
+        ownerUserId: viewer.userId,
+        agentUserId: viewer.agentUserId,
+        isEnabled: true,
+        blockedAt: IsNull(),
+        ...(projectId === undefined ? {} : { projectId }),
+      },
+    });
+    if (scopes.length === 0) return null;
+
+    agentScopedRoles = new Map<string, ProjectRole>(
+      scopes.map((s) => [s.projectId, s.scopedRole]),
+    );
+  }
+
   const memberships = await manager.find(ProjectMember, {
     select: { projectId: true, role: true },
     where: {
@@ -307,13 +376,37 @@ async function accessScope(
     ...ACTIVE_PROJECT,
     workspaceId: viewer.workspaceId,
   };
+
   if (hasImplicitProjectAccess(policies[viewer.workspaceRole])) {
-    return { where: base, assignedRoles };
+    if (agentScopedRoles === null) {
+      return { where: base, assignedRoles, agentScopedRoles: null };
+    }
+    return {
+      where: { ...base, id: In([...agentScopedRoles.keys()]) },
+      assignedRoles,
+      agentScopedRoles,
+    };
   }
+
   if (assignedRoles.size === 0) return null;
+
+  if (agentScopedRoles === null) {
+    return {
+      where: { ...base, id: In([...assignedRoles.keys()]) },
+      assignedRoles,
+      agentScopedRoles: null,
+    };
+  }
+
+  const intersectedIds = [...assignedRoles.keys()].filter((id) =>
+    agentScopedRoles.has(id),
+  );
+  if (intersectedIds.length === 0) return null;
+
   return {
-    where: { ...base, id: In([...assignedRoles.keys()]) },
+    where: { ...base, id: In(intersectedIds) },
     assignedRoles,
+    agentScopedRoles,
   };
 }
 
@@ -339,14 +432,25 @@ function toAccessibleProject(
   policies: ProjectAccessPolicies,
   matrix: ProjectRolePermissions,
 ): AccessibleProject[] {
-  const access = resolveProjectAccess(
-    {
-      workspaceRole: viewer.workspaceRole,
-      assignedRole: scope.assignedRoles.get(project.id) ?? null,
-    },
-    policies,
-    matrix,
-  );
+  const access =
+    scope.agentScopedRoles !== null
+      ? resolveEffectiveAgentProjectAccess(
+          {
+            ownerWorkspaceRole: viewer.workspaceRole,
+            ownerAssignedRole: scope.assignedRoles.get(project.id) ?? null,
+            agentScopedRole: scope.agentScopedRoles.get(project.id) ?? null,
+          },
+          policies,
+          matrix,
+        )
+      : resolveProjectAccess(
+          {
+            workspaceRole: viewer.workspaceRole,
+            assignedRole: scope.assignedRoles.get(project.id) ?? null,
+          },
+          policies,
+          matrix,
+        );
   if (access === null) return [];
   return [
     {
