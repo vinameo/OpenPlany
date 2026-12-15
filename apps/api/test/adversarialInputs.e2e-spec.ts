@@ -1272,4 +1272,37 @@ describe('Adversarial inputs (e2e)', () => {
         .send(body as object),
     );
   });
+
+  it('TC06: POST /users/me/ai-agents/:agentId/tokens', async () => {
+    // Each rotated user owns its own agent, so every case reaches validation
+    // or the step-up confirmation, never a foreign-agent 404.
+    const cookieFor = rotatingCookie(async () => {
+      const owner = await newUser();
+      const created = await http()
+        .post('/api/users/me/ai-agents')
+        .set('Cookie', owner.cookie)
+        .set('Origin', ORIGIN)
+        .send({
+          handle: `pat-${userSeq}.coder-1`,
+          displayName: 'Pat Adv Agent',
+        })
+        .expect(201);
+      return { cookie: `${owner.cookie}::${created.body.id as string}` };
+    });
+
+    const valid = {
+      name: 'MacBook M3',
+      expiresInDays: 90,
+      currentPassword: DEFAULT_E2E_PASSWORD,
+    };
+
+    await expectNoServerErrors(adversarialBodies(valid), async (body, i) => {
+      const [cookie, agentId] = (await cookieFor(i)).split('::');
+      return http()
+        .post(`/api/users/me/ai-agents/${agentId}/tokens`)
+        .set('Cookie', cookie!)
+        .set('Origin', ORIGIN)
+        .send(body as object);
+    });
+  });
 });

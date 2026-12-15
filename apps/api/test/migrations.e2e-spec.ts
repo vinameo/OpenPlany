@@ -20,6 +20,7 @@ import { CreateWorkItemStates1791610600000 } from '../src/database/migrations/17
 import { CreateWorkItemPriorities1791610700000 } from '../src/database/migrations/1791610700000-CreateWorkItemPriorities.js';
 import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migrations/1791610800000-AddHumanSponsoredAiAgents.js';
 import { AddAdminAgentHold1791610900000 } from '../src/database/migrations/1791610900000-AddAdminAgentHold.js';
+import { CreatePersonalAccessTokens1791611000000 } from '../src/database/migrations/1791611000000-CreatePersonalAccessTokens.js';
 
 /**
  * Migrations meet real data (CLAUDE.md §8 design pass): the newest migrations
@@ -30,7 +31,7 @@ import { AddAdminAgentHold1791610900000 } from '../src/database/migrations/17916
  * The window must keep ApplyProjectAccessPolicies inside it: the row
  * assertions below re-verify its policy application after the re-apply.
  */
-const ROUNDTRIP_COUNT = 8;
+const ROUNDTRIP_COUNT = 9;
 
 const MIGRATIONS_DIR = join(import.meta.dirname, '../src/database/migrations');
 
@@ -273,6 +274,25 @@ describe('Migrations (e2e)', () => {
       `INSERT INTO agent_project_scopes (workspace_id, project_id, agent_user_id, owner_user_id, scoped_role, is_enabled, blocked_at, blocked_by_id)
        VALUES ($1, $2, $3, $4, 'commenter', false, now(), $5)`,
       [ws.id, active!.id, blockedAgent!.id, memberContribId, ownerId],
+    );
+
+    // Realistic personal_access_tokens rows (Change 0002, TC11): one active,
+    // one revoked, one expired, so down() of CreatePersonalAccessTokens runs
+    // over seeded rows.
+    await e2e.dataSource.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at)
+       VALUES ($1, $2, 'Active key', 'op_pat_active01', repeat('a1', 32), now() + interval '30 days')`,
+      [childAgent!.id, memberContribId],
+    );
+    await e2e.dataSource.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, revoked_at, revoked_by_id, revoke_reason)
+       VALUES ($1, $2, 'Revoked key', 'op_pat_revoked1', repeat('b2', 32), now() + interval '30 days', now() - interval '1 day', $2, 'owner_revoked')`,
+      [childAgent!.id, memberContribId],
+    );
+    await e2e.dataSource.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+       VALUES ($1, $2, 'Expired key', 'op_pat_expired1', repeat('c3', 32), now() - interval '10 days', now() - interval '40 days')`,
+      [blockedAgent!.id, memberContribId],
     );
 
     // reference[i] = schema of a fresh database with the newest
@@ -1520,5 +1540,177 @@ describe('Migrations (e2e)', () => {
       { admin_deactivated_at: Date | null }[]
     >(`SELECT admin_deactivated_at FROM users WHERE id = $1`, [heldAgent!.id]);
     expect(stampAfterReapply[0]!.admin_deactivated_at).toBeNull();
+  });
+
+  it('CreatePersonalAccessTokens1791611000000: pre-checks, constraints, full FK indexes, and reversible round-trip over seeded rows (TC11)', async () => {
+    const migration = new CreatePersonalAccessTokens1791611000000();
+
+    // Pre-check refuses a re-run over an existing table
+    const tableExistsRunner = {
+      query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes("table_name = 'personal_access_tokens'")) {
+          return [{ '?column?': 1 }];
+        }
+        return [];
+      }),
+    };
+    await expect(
+      migration.up(
+        tableExistsRunner as unknown as import('typeorm').QueryRunner,
+      ),
+    ).rejects.toThrow(
+      'Cannot create personal_access_tokens: table already exists.',
+    );
+
+    await migrationsDs.runMigrations({ transaction: 'each' });
+
+    // Full (non-partial) FK indexes (PS4) plus the token_prefix B-tree index
+    const patIndexes = await migrationsDs.query<
+      { indexname: string; indexdef: string }[]
+    >(`
+      SELECT indexname, indexdef
+      FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND indexname IN (
+          'idx_pat_agent_user_id',
+          'idx_pat_owner_user_id',
+          'idx_pat_revoked_by_id',
+          'idx_pat_token_prefix'
+        )
+      ORDER BY indexname
+    `);
+    expect(patIndexes).toHaveLength(4);
+    for (const idx of patIndexes) {
+      expect(idx.indexdef.includes(' WHERE ')).toBe(false);
+    }
+
+    // Seed a human owner, a child AI agent, an agent_project_scopes row, and
+    // active/revoked/expired PAT rows
+    const ownerId = await createUser(e2e, 'mig-pat-owner@openplany.dev', {
+      is_superuser: true,
+    });
+    const [agent] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO users (password, username, email, display_name, is_active, is_bot, is_password_autoset, owner_user_id)
+       VALUES ('!bot-unusable', 'mig.pat-bot-1', NULL, 'Mig Pat Bot 1', true, true, true, $1)
+       RETURNING id`,
+      [ownerId],
+    );
+    const wsCreated = await request(e2e.app.getHttpServer())
+      .post('/api/workspaces')
+      .set('Cookie', await signInCookie(e2e, 'mig-pat-owner@openplany.dev'))
+      .set('Origin', DEFAULT_E2E_ORIGIN)
+      .send({
+        name: 'Mig Pat WS',
+        slug: 'mig-pat-ws',
+        organizationSize: '2-10',
+      })
+      .expect(201);
+    const wsId = wsCreated.body.id as string;
+    const [proj] = await e2e.dataSource.query<{ id: string }[]>(
+      `INSERT INTO projects (workspace_id, name, identifier, icon_name, icon_color, cover_key, timezone)
+       VALUES ($1, 'Mig Pat Project', 'MPP', 'square-check', '#868E96', 'cover-01', 'UTC') RETURNING id`,
+      [wsId],
+    );
+    await migrationsDs.query(
+      `INSERT INTO agent_project_scopes (workspace_id, project_id, agent_user_id, owner_user_id, scoped_role, is_enabled)
+       VALUES ($1, $2, $3, $4, 'contributor', true)`,
+      [wsId, proj!.id, agent!.id, ownerId],
+    );
+    await migrationsDs.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at)
+       VALUES ($1, $2, 'Active key', 'op_pat_active01', repeat('a1', 32), now() + interval '30 days')`,
+      [agent!.id, ownerId],
+    );
+    await migrationsDs.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, revoked_at, revoked_by_id, revoke_reason)
+       VALUES ($1, $2, 'Revoked key', 'op_pat_revoked1', repeat('b2', 32), now() + interval '30 days', now(), $2, 'owner_revoked')`,
+      [agent!.id, ownerId],
+    );
+    await migrationsDs.query(
+      `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+       VALUES ($1, $2, 'Expired key', 'op_pat_expired1', repeat('c3', 32), now() - interval '10 days', now() - interval '40 days')`,
+      [agent!.id, ownerId],
+    );
+
+    // personal_access_tokens_hash_key rejects a duplicate token_hash
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at)
+           VALUES ($1, $2, 'Dup key', 'op_pat_dup01111', repeat('a1', 32), now() + interval '30 days')`,
+          [agent!.id, ownerId],
+        ),
+      ).rejects.toThrow(/personal_access_tokens_hash_key/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // personal_access_tokens_expiry_check rejects past and >366-day expiries
+    // (each in its own transaction: a violated check aborts it).
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+           VALUES ($1, $2, 'Past key', 'op_pat_past0111', repeat('d4', 32), now() - interval '1 day', now())`,
+          [agent!.id, ownerId],
+        ),
+      ).rejects.toThrow(/personal_access_tokens_expiry_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `INSERT INTO personal_access_tokens (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+           VALUES ($1, $2, 'Far key', 'op_pat_far01111', repeat('e5', 32), now() + interval '367 days', now())`,
+          [agent!.id, ownerId],
+        ),
+      ).rejects.toThrow(/personal_access_tokens_expiry_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // personal_access_tokens_reason_check rejects unknown reasons
+    await migrationsDs.query('BEGIN');
+    try {
+      await expect(
+        migrationsDs.query(
+          `UPDATE personal_access_tokens SET revoke_reason = 'rogue_reason' WHERE token_prefix = 'op_pat_active01'`,
+        ),
+      ).rejects.toThrow(/personal_access_tokens_reason_check/);
+    } finally {
+      await migrationsDs.query('ROLLBACK');
+    }
+
+    // down() drops only personal_access_tokens: users and
+    // agent_project_scopes rows survive (TC11)
+    await undoUntil(migrationsDs, 'CreatePersonalAccessTokens');
+    const droppedTable = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.tables WHERE table_name = 'personal_access_tokens'`,
+    );
+    expect(droppedTable).toHaveLength(0);
+    const survivingUsers = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM users WHERE id = $1`,
+      [ownerId],
+    );
+    expect(survivingUsers[0]!.count).toBe(1);
+    const survivingScopes = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM agent_project_scopes`,
+    );
+    expect(survivingScopes[0]!.count).toBe(1);
+
+    // Re-applying up() succeeds cleanly and starts empty (TC11)
+    await migrationsDs.runMigrations({ transaction: 'each' });
+    const recreatedTable = await migrationsDs.query(
+      `SELECT 1 FROM information_schema.tables WHERE table_name = 'personal_access_tokens'`,
+    );
+    expect(recreatedTable).toHaveLength(1);
+    const patRowsAfterReapply = await migrationsDs.query<{ count: number }[]>(
+      `SELECT count(*)::int AS count FROM personal_access_tokens`,
+    );
+    expect(patRowsAfterReapply[0]!.count).toBe(0);
   });
 });

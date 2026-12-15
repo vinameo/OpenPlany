@@ -62,6 +62,7 @@ export const TABLES_WITH_DEFAULTS: TableWithDefaults[] = [
 
 const BASE_TRUNCATE_TABLES = [
   'agent_project_scopes',
+  'personal_access_tokens',
   'work_items',
   'project_member_role_history',
   'project_members',

@@ -29,6 +29,7 @@ import {
 } from './admin/adminUsersRateLimitGuards.js';
 import { AdminAiAgentsController } from './admin/aiAgents/adminAiAgents.controller.js';
 import { MyAiAgentsWriteRateLimitGuard } from './aiAgents/myAiAgentsWriteRateLimitGuard.js';
+import { PatIssueRateLimitGuard } from './aiAgents/patIssueRateLimitGuard.js';
 
 /**
  * Fitness functions: rules that every endpoint, present and future, must keep.
@@ -358,10 +359,15 @@ describe('Architecture', () => {
     ]);
   });
 
-  it('TC28: enforces MyAiAgentsWriteRateLimitGuard on non-GET /users/me/ai-agents* routes and project_ai_agent_write bucket on non-GET project AI agent routes', () => {
+  it('TC28: enforces MyAiAgentsWriteRateLimitGuard on non-GET /users/me/ai-agents* routes (PAT token routes excepted) and project_ai_agent_write bucket on non-GET project AI agent routes', () => {
+    const isTokenRoutePath = (path: string): boolean =>
+      path.startsWith('/users/me/ai-agents/:agentId/tokens');
+
     const nonGetMyAgentRoutes = routes.filter(
       (r) =>
-        !r.key.startsWith('GET ') && r.path.startsWith('/users/me/ai-agents'),
+        !r.key.startsWith('GET ') &&
+        r.path.startsWith('/users/me/ai-agents') &&
+        !isTokenRoutePath(r.path),
     );
     expect(nonGetMyAgentRoutes.length).toBe(4);
     for (const route of nonGetMyAgentRoutes) {
@@ -394,5 +400,23 @@ describe('Architecture', () => {
         'project_ai_agent_write',
       );
     }
+  });
+
+  it('TC06: PAT minting lives only on POST /users/me/ai-agents/:agentId/tokens behind SessionGuard + PatIssueRateLimitGuard (T02)', () => {
+    const patRoutes = routes.filter((r) =>
+      r.path.startsWith('/users/me/ai-agents/:agentId/tokens'),
+    );
+    expect(patRoutes.map((r) => r.key)).toEqual([
+      'POST /users/me/ai-agents/:agentId/tokens',
+    ]);
+
+    const mintRoute = patRoutes[0];
+    expect(mintRoute?.guards).toEqual([SessionGuard, PatIssueRateLimitGuard]);
+
+    // No PAT route exists under /admin/*: admins revoke, they never mint.
+    const adminPatRoutes = routes.filter(
+      (r) => r.path.startsWith('/admin/') && r.path.includes('/tokens'),
+    );
+    expect(adminPatRoutes).toEqual([]);
   });
 });

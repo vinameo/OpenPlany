@@ -23,6 +23,7 @@ import { CreateWorkItemStates1791610600000 } from '../src/database/migrations/17
 import { CreateWorkItemPriorities1791610700000 } from '../src/database/migrations/1791610700000-CreateWorkItemPriorities.js';
 import { AddHumanSponsoredAiAgents1791610800000 } from '../src/database/migrations/1791610800000-AddHumanSponsoredAiAgents.js';
 import { AddAdminAgentHold1791610900000 } from '../src/database/migrations/1791610900000-AddAdminAgentHold.js';
+import { CreatePersonalAccessTokens1791611000000 } from '../src/database/migrations/1791611000000-CreatePersonalAccessTokens.js';
 import { e2eEnv } from './e2eEnv.js';
 
 export interface MigrationSeedSnapshot {
@@ -56,6 +57,7 @@ export const MIGRATIONS = [
   CreateWorkItemPriorities1791610700000,
   AddHumanSponsoredAiAgents1791610800000,
   AddAdminAgentHold1791610900000,
+  CreatePersonalAccessTokens1791611000000,
 ];
 
 /** Creates the e2e database if needed and brings it to the latest migration. */
