@@ -1,7 +1,17 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
-import type { AdminAiAgentResponse } from "@repo/contracts";
+import { Notifications } from "@mantine/notifications";
+import type {
+  AdminAgentPatItemResponse,
+  AdminAiAgentResponse,
+} from "@repo/contracts";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +36,7 @@ function renderAdminApp(initialPath: string) {
   });
   render(
     <AppUiProvider>
+      <Notifications />
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>
@@ -554,5 +565,187 @@ describe("AdminAiAgentsPage admin hold — TC12", () => {
     await waitFor(() => {
       expect(screen.queryByText(expectedHold)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("AdminAiAgentsPage leaked-key Smart Search — TC19", () => {
+  const rawToken = `op_pat_${"x".repeat(43)}`;
+  const prefix = rawToken.slice(0, 15);
+
+  function makeLeakedPat(): AdminAgentPatItemResponse {
+    return {
+      id: "pat-leak",
+      name: "MacBook Pro M3",
+      tokenPrefix: prefix,
+      handle: "binh.coder-1",
+      owner: {
+        id: "u-binh",
+        displayName: "Binh Tran",
+        email: "binh@openplany.dev",
+        avatarUrl: null,
+        isActive: true,
+      },
+      expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+      lastUsedAt: null,
+      lastUsedIp: "203.0.113.9",
+      revokedAt: null,
+      revokeReason: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+  }
+
+  it("TC19 (en): a pasted 50-char op_pat_ secret is truncated to 15 chars client-side, renders the Leaked Key Match card, and emergency-revokes without a password", async () => {
+    const adminSession = makeSession({
+      user: { ...makeSession().user, isInstanceAdmin: true },
+    });
+    let leakedPat = makeLeakedPat();
+
+    const fetchSpy = mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, adminSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, { workspaces: [], lastWorkspaceSlug: null }),
+      "GET /api/admin/ai-agents": () =>
+        jsonResponse(200, { items: [], total: 0, page: 1, pageSize: 25 }),
+      "GET /api/admin/ai-agents/tokens": () =>
+        jsonResponse(200, { items: [leakedPat] }),
+      "POST /api/admin/ai-agents/tokens/pat-leak/revoke": () => {
+        leakedPat = {
+          ...leakedPat,
+          revokedAt: new Date().toISOString(),
+          revokeReason: "admin_emergency",
+        };
+        return jsonResponse(200, leakedPat);
+      },
+    });
+
+    const { router, user } = renderAdminApp("/admin/ai-agents");
+    await screen.findByRole("heading", { level: 1, name: "AI Agents" });
+
+    // Paste the full leaked secret into the unified Smart Search input.
+    const searchInput = screen.getByRole("textbox", {
+      name: "Search AI agents",
+    });
+    await user.click(searchInput);
+    await user.paste(rawToken);
+
+    // The input and the URL keep only the 15-char display prefix.
+    await waitFor(() => expect(searchInput).toHaveValue(prefix));
+    await waitFor(() =>
+      expect(router.state.location.search).toContain(`search=${prefix}`),
+    );
+
+    // The outgoing tokens request carries exactly the 15-char prefix —
+    // zero trailing secret bytes reach the wire or the logs.
+    await waitFor(() => {
+      const tokensCall = fetchSpy.mock.calls.find(([input]) =>
+        String(input).includes("/api/admin/ai-agents/tokens?prefix="),
+      );
+      expect(tokensCall).toBeDefined();
+      const requestPrefix = new URL(
+        String(tokensCall?.[0]),
+        "http://localhost",
+      ).searchParams.get("prefix");
+      expect(requestPrefix).toBe(prefix);
+      expect(requestPrefix).toHaveLength(15);
+    });
+
+    // Leaked Key Match incident card above the directory table.
+    expect(await screen.findByText("Leaked key match")).toBeInTheDocument();
+    expect(screen.getByText("MacBook Pro M3")).toBeInTheDocument();
+    expect(screen.getByText(prefix)).toBeInTheDocument();
+    expect(screen.getByText("@binh.coder-1")).toBeInTheDocument();
+    expect(screen.getByText("Binh Tran")).toBeInTheDocument();
+    expect(screen.getByText("binh@openplany.dev")).toBeInTheDocument();
+    expect(screen.getByText("Last used IP")).toBeInTheDocument();
+    expect(screen.getByText("203.0.113.9")).toBeInTheDocument();
+
+    // Emergency Revoke: passwordless confirmation alertdialog.
+    await user.click(screen.getByRole("button", { name: "Emergency Revoke" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent('Emergency revoke key "MacBook Pro M3"?');
+    expect(dialog).toHaveTextContent(
+      "The key op_pat_xxxxxxxx stops working immediately.",
+    );
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+
+    // Keep dismisses; the key stays live.
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Emergency Revoke" }));
+    const confirmDialog = screen.getByRole("alertdialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: "Emergency Revoke" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("Revoked", { exact: true })).toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByText('Emergency revoked key "MacBook Pro M3"'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Emergency Revoke" }),
+    ).not.toBeInTheDocument();
+
+    // The admin surface exposes zero PAT creation UI.
+    expect(
+      screen.queryByRole("button", { name: /create.*connection key/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /create.*key/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("TC19 (vi): dán mã op_pat_ lộ vào ô tìm kiếm thống nhất hiện thẻ khoá bị lộ và thu hồi khẩn cấp", async () => {
+    setLanguage("vi");
+    const adminSession = makeSession({
+      user: { ...makeSession().user, isInstanceAdmin: true },
+    });
+    let leakedPat = makeLeakedPat();
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, adminSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, { workspaces: [], lastWorkspaceSlug: null }),
+      "GET /api/admin/ai-agents": () =>
+        jsonResponse(200, { items: [], total: 0, page: 1, pageSize: 25 }),
+      "GET /api/admin/ai-agents/tokens": () =>
+        jsonResponse(200, { items: [leakedPat] }),
+      "POST /api/admin/ai-agents/tokens/pat-leak/revoke": () => {
+        leakedPat = {
+          ...leakedPat,
+          revokedAt: new Date().toISOString(),
+          revokeReason: "admin_emergency",
+        };
+        return jsonResponse(200, leakedPat);
+      },
+    });
+
+    const { user } = renderAdminApp("/admin/ai-agents");
+    await screen.findByRole("heading", { level: 1, name: "AI Agents" });
+
+    const searchInput = screen.getByRole("textbox", {
+      name: "Tìm kiếm AI Agents",
+    });
+    await user.click(searchInput);
+    await user.paste(rawToken);
+    await waitFor(() => expect(searchInput).toHaveValue(prefix));
+
+    expect(await screen.findByText("Phát hiện khoá bị lộ")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Thu hồi khẩn cấp" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent('Thu hồi khẩn cấp khoá "MacBook Pro M3"?');
+    await user.click(
+      within(dialog).getByRole("button", { name: "Thu hồi khẩn cấp" }),
+    );
+    expect(
+      await screen.findByText('Đã thu hồi khẩn cấp khoá "MacBook Pro M3"'),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByText("Đã thu hồi", { exact: true }),
+      ).toBeInTheDocument(),
+    );
   });
 });

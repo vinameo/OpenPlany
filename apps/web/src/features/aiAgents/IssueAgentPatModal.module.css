@@ -1,0 +1,28 @@
+.stepContent {
+  animation: pat-step-in 180ms ease;
+}
+
+.rawBox {
+  border: 1px solid var(--app-color-border);
+  border-radius: var(--mantine-radius-md);
+  padding: var(--mantine-spacing-sm);
+  background-color: var(--mantine-color-gray-light);
+}
+
+.rawToken {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
+  word-break: break-all;
+}
+
+@keyframes pat-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
