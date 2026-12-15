@@ -10,6 +10,9 @@ import {
   MAX_AI_AGENTS_PER_OWNER,
   type AdminAiAgentListQuery,
   type AdminAiAgentListResponse,
+  type AgentPatCreatedResponse,
+  type AgentPatItemResponse,
+  type AgentPatListResponse,
   type AgentProjectScopeItemResponse,
   type AgentProjectScopesResponse,
   type CreateAiAgentRequest,
@@ -50,6 +53,8 @@ export const aiAgentKeys = {
   personal: () => [...aiAgentKeys.all, "personal"] as const,
   personalScopes: (agentId: string) =>
     [...aiAgentKeys.personal(), "scopes", agentId] as const,
+  agentPats: (agentId: string) =>
+    [...aiAgentKeys.personal(), "tokens", agentId] as const,
   projectAll: () => [...aiAgentKeys.all, "project"] as const,
   project: (slug: string, identifier: string) =>
     [...aiAgentKeys.projectAll(), slug, identifier] as const,
@@ -63,6 +68,9 @@ export const aiAgentKeys = {
         page: query.page ?? 1,
       },
     ] as const,
+  adminPats: () => [...aiAgentKeys.adminAll(), "tokens"] as const,
+  adminPatSearch: (prefix: string) =>
+    [...aiAgentKeys.adminPats(), prefix] as const,
 };
 
 export function useMyAiAgentsQuery(enabled = true) {
@@ -84,6 +92,105 @@ export function useMyAiAgentProjectScopesQuery(
       aiAgentApi.listMyAiAgentProjectScopes(agentId!, signal),
     staleTime: 30_000,
     enabled: enabled && Boolean(agentId),
+  });
+}
+
+export function useMyAgentPatsQuery(agentId: string, enabled = true) {
+  return useQuery({
+    queryKey: aiAgentKeys.agentPats(agentId),
+    queryFn: ({ signal }) => aiAgentApi.listMyAgentPats(agentId, signal),
+    staleTime: 30_000,
+    enabled,
+  });
+}
+
+/**
+ * Applies a freshly minted PAT to the token-list cache. Only the metadata row
+ * enters the cache — `rawToken` is deliberately stripped and stays strictly in
+ * the minting modal's ephemeral component state (design §4, memory hygiene).
+ */
+export function applyIssuedAgentPatToCache(
+  queryClient: QueryClient,
+  agentId: string,
+  created: AgentPatCreatedResponse,
+): void {
+  const createdItem: AgentPatItemResponse = {
+    id: created.id,
+    name: created.name,
+    tokenPrefix: created.tokenPrefix,
+    expiresAt: created.expiresAt,
+    lastUsedAt: null,
+    lastUsedIp: null,
+    revokedAt: null,
+    revokeReason: null,
+    createdAt: created.createdAt,
+  };
+  queryClient.setQueryData<AgentPatListResponse>(
+    aiAgentKeys.agentPats(agentId),
+    (prev) =>
+      prev
+        ? {
+            items: prev.items.some((item) => item.id === createdItem.id)
+              ? prev.items
+              : [createdItem, ...prev.items],
+          }
+        : prev,
+  );
+  void queryClient.invalidateQueries({
+    queryKey: aiAgentKeys.agentPats(agentId),
+  });
+  void queryClient.invalidateQueries({ queryKey: aiAgentKeys.personal() });
+}
+
+export function useRevokeMyAgentPatMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { agentId: string; tokenId: string }) =>
+      aiAgentApi.revokeMyAgentPat(params.agentId, params.tokenId),
+    onSuccess: (updated, variables) => {
+      queryClient.setQueryData<AgentPatListResponse>(
+        aiAgentKeys.agentPats(variables.agentId),
+        (prev) =>
+          prev
+            ? {
+                items: prev.items.map((item) =>
+                  item.id === updated.id ? updated : item,
+                ),
+              }
+            : prev,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: aiAgentKeys.agentPats(variables.agentId),
+      });
+      void queryClient.invalidateQueries({ queryKey: aiAgentKeys.personal() });
+    },
+  });
+}
+
+/** Instance admin leaked-key lookup by a `10..15`-char `op_pat_` prefix. */
+export function useAdminAgentPatSearchQuery(
+  prefix: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: aiAgentKeys.adminPatSearch(prefix ?? ""),
+    queryFn: ({ signal }) => aiAgentApi.listAdminAgentPats(prefix!, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    enabled: enabled && prefix !== null,
+  });
+}
+
+export function useRevokeAdminAgentPatMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (tokenId: string) => aiAgentApi.revokeAdminAgentPat(tokenId),
+    onSuccess: () => {
+      // Refetch every cached leaked-key lookup so the card flips to Revoked.
+      void queryClient.invalidateQueries({
+        queryKey: aiAgentKeys.adminPats(),
+      });
+    },
   });
 }
 

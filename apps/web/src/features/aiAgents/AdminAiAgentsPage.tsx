@@ -18,6 +18,9 @@ import { useTranslation } from "react-i18next";
 import {
   ADMIN_AI_AGENT_STATUSES,
   ADMIN_USERS_PAGE_SIZE,
+  PAT_PREFIX,
+  PAT_TOKEN_PREFIX_LENGTH,
+  isValidPatAdminSearchPrefix,
   type AdminAiAgentListQuery,
   type AdminAiAgentResponse,
   type AdminAiAgentStatusFilter,
@@ -27,9 +30,11 @@ import { languageLocale } from "../../i18n";
 import { AdminPageLayout } from "../admin/AdminPageLayout";
 import { useAuth } from "../auth/useAuth";
 import { SearchIcon } from "../workspaces/icons";
+import { AdminAgentPatMatchCard } from "./AdminAgentPatMatchCard";
 import { AiAgentIdentityCell, AiAgentSponsorCell } from "./AiAgentCells";
 import { mapAiAgentMutationError } from "./aiAgentErrors";
 import {
+  useAdminAgentPatSearchQuery,
   useAdminAiAgentsQuery,
   useUpdateAdminAiAgentStatusMutation,
 } from "./api/aiAgentQueries";
@@ -48,6 +53,23 @@ function parseAdminAiAgentParams(
   const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
   return { search, status, page };
+}
+
+/**
+ * A pasted leaked key never leaves the browser whole: values starting with
+ * `op_pat_` are sliced to the 15-char display prefix (design §4), so the
+ * input, the URL and every outgoing request stop at `PAT_TOKEN_PREFIX_LENGTH`
+ * — trailing secret bytes never reach the wire or the logs.
+ */
+function normalizeAdminSearchValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    trimmed.startsWith(PAT_PREFIX) &&
+    trimmed.length > PAT_TOKEN_PREFIX_LENGTH
+  ) {
+    return trimmed.slice(0, PAT_TOKEN_PREFIX_LENGTH);
+  }
+  return raw;
 }
 
 function toAdminAiAgentSearchParams(
@@ -91,7 +113,22 @@ export function AdminAiAgentsPage() {
     authState.status === "authenticated" &&
     authState.session.user.isInstanceAdmin;
 
-  const listQuery = useAdminAiAgentsQuery(params, isInstanceAdmin);
+  // A well-formed `op_pat_` prefix (10..15 chars) switches the Smart Search
+  // into leaked-key lookup mode: the directory table stays unfiltered and the
+  // Leaked Key Match card renders above it.
+  const trimmedSearch = params.search.trim();
+  const patPrefix = isValidPatAdminSearchPrefix(trimmedSearch)
+    ? trimmedSearch
+    : null;
+
+  const listQuery = useAdminAiAgentsQuery(
+    patPrefix === null ? params : { ...params, search: "" },
+    isInstanceAdmin,
+  );
+  const patSearchQuery = useAdminAgentPatSearchQuery(
+    patPrefix,
+    isInstanceAdmin,
+  );
   const statusMutation = useUpdateAdminAiAgentStatusMutation();
 
   if (authState.status === "authenticated" && !isInstanceAdmin) {
@@ -174,7 +211,7 @@ export function AdminAiAgentsPage() {
             onChange={(event) =>
               updateParams({
                 ...params,
-                search: event.currentTarget.value,
+                search: normalizeAdminSearchValue(event.currentTarget.value),
                 page: 1,
               })
             }
@@ -215,6 +252,11 @@ export function AdminAiAgentsPage() {
             {actionError}
           </Alert>
         )}
+
+        {patPrefix !== null &&
+          patSearchQuery.data?.items.map((item) => (
+            <AdminAgentPatMatchCard key={item.id} item={item} />
+          ))}
 
         {listQuery.isLoading ? (
           <Paper

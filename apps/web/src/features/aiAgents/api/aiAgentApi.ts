@@ -1,9 +1,15 @@
 import type {
+  AdminAgentPatItemResponse,
+  AdminAgentPatSearchResponse,
   AdminAiAgentListQuery,
   AdminAiAgentListResponse,
   AdminAiAgentResponse,
+  AgentPatCreatedResponse,
+  AgentPatItemResponse,
+  AgentPatListResponse,
   AgentProjectScopeItemResponse,
   AgentProjectScopesResponse,
+  CreateAgentPatRequest,
   CreateAiAgentRequest,
   MyAiAgentListResponse,
   MyAiAgentResponse,
@@ -17,10 +23,14 @@ import { request } from "../../../lib/apiClient";
 import {
   adminAiAgentsApiPath,
   adminAiAgentStatusApiPath,
+  adminAiAgentTokenRevokeApiPath,
+  adminAiAgentTokensApiPath,
   MY_AI_AGENTS_API_PATH,
   myAiAgentApiPath,
   myAiAgentProjectScopeApiPath,
   myAiAgentProjectScopesApiPath,
+  myAiAgentTokenRevokeApiPath,
+  myAiAgentTokensApiPath,
   projectAiAgentBlockApiPath,
   projectAiAgentsApiPath,
 } from "../aiAgentPaths";
@@ -69,6 +79,67 @@ export const aiAgentApi = {
       myAiAgentProjectScopesApiPath(agentId),
       { method: "GET", signal },
       "aiAgent:personal.scopesLoadError",
+    );
+  },
+
+  /** Token metadata only: `rawToken` and `tokenHash` are never returned here. */
+  listMyAgentPats(
+    agentId: string,
+    signal?: AbortSignal,
+  ): Promise<AgentPatListResponse> {
+    return request<AgentPatListResponse>(
+      myAiAgentTokensApiPath(agentId),
+      { method: "GET", signal },
+      "agentPat:panel.loadError",
+    );
+  },
+
+  /** `201 Created` — the one and only response that ever carries `rawToken`. */
+  issueMyAgentPat(
+    agentId: string,
+    body: CreateAgentPatRequest,
+  ): Promise<AgentPatCreatedResponse> {
+    return request<AgentPatCreatedResponse>(
+      myAiAgentTokensApiPath(agentId),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      "aiAgent:errors.genericSave",
+    );
+  },
+
+  /** Passwordless 1-click soft-revocation, idempotent `200 OK`. */
+  revokeMyAgentPat(
+    agentId: string,
+    tokenId: string,
+  ): Promise<AgentPatItemResponse> {
+    return request<AgentPatItemResponse>(
+      myAiAgentTokenRevokeApiPath(agentId, tokenId),
+      { method: "POST" },
+      "aiAgent:errors.genericSave",
+    );
+  },
+
+  /** Instance admin leaked-key lookup — the prefix is truncated to 15 chars client-side. */
+  listAdminAgentPats(
+    prefix: string,
+    signal?: AbortSignal,
+  ): Promise<AdminAgentPatSearchResponse> {
+    return request<AdminAgentPatSearchResponse>(
+      adminAiAgentTokensApiPath(prefix),
+      { method: "GET", signal },
+      "aiAgent:admin.loadError",
+    );
+  },
+
+  /** Passwordless emergency revoke, idempotent `200 OK`. */
+  revokeAdminAgentPat(tokenId: string): Promise<AdminAgentPatItemResponse> {
+    return request<AdminAgentPatItemResponse>(
+      adminAiAgentTokenRevokeApiPath(tokenId),
+      { method: "POST" },
+      "aiAgent:errors.genericSave",
     );
   },
 

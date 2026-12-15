@@ -113,12 +113,14 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
         id: "agent-1",
         handle: "binh.coder-1",
         displayName: "Coder One",
+        activeTokenCount: 1,
       }),
       makeAgent({
         id: "agent-2",
         handle: "binh.coder-2",
         displayName: "Coder Two",
         isActive: true,
+        activeTokenCount: 2,
       }),
       makeAgent({
         id: "agent-3",
@@ -171,6 +173,15 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
     expect(screen.getByText("Coder One")).toBeInTheDocument();
     expect(screen.getByText("Coder Two")).toBeInTheDocument();
     expect(screen.getByText("Reviewer")).toBeInTheDocument();
+    // List View wiring: activeTokenCount feeds the 3-stat strip and the
+    // per-agent summary cards (1 + 2 + 0 = 3 active keys).
+    expect(screen.getByText("3 active keys")).toBeInTheDocument();
+    expect(
+      screen.getByText("0 active projects · 1 connection key"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("0 active projects · 2 connection keys"),
+    ).toBeInTheDocument();
     // Calm cards: no repeated BOT or green Active badges on active cards
     expect(screen.queryByText("BOT")).not.toBeInTheDocument();
     expect(
@@ -350,6 +361,8 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
         }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/tokens": () =>
+        jsonResponse(200, { items: [] }),
       "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
         jsonResponse(200, { items: scopes }),
     });
@@ -370,6 +383,15 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
     expect(
       document.querySelector('[data-slot="agent-connection-keys"]'),
     ).toBeInTheDocument();
+    // T04: the connection-keys panel mounts into the Change 0004 slot.
+    expect(
+      screen.getByRole("heading", { name: "Computer Connection Keys" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("0 / 2")).toBeInTheDocument();
+    expect(screen.getByText("No connection keys yet")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "+ Create connection key" }),
+    ).toBeEnabled();
     expect(
       screen.getByRole("heading", { name: "Authorized Projects" }),
     ).toBeInTheDocument();
@@ -824,6 +846,8 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
         }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: [heldAgent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-held/tokens": () =>
+        jsonResponse(200, { items: [] }),
       "GET /api/users/me/ai-agents/agent-held/project-scopes": () =>
         jsonResponse(200, { items: [] }),
     });
@@ -863,6 +887,8 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
         }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-stale/tokens": () =>
+        jsonResponse(200, { items: [] }),
       "GET /api/users/me/ai-agents/agent-stale/project-scopes": () =>
         jsonResponse(200, { items: [] }),
       "PATCH /api/users/me/ai-agents/agent-stale": () => {
@@ -930,6 +956,8 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
           resolveHeldList = resolve;
         });
       },
+      "GET /api/users/me/ai-agents/agent-hold-late/tokens": () =>
+        jsonResponse(200, { items: [] }),
       "GET /api/users/me/ai-agents/agent-hold-late/project-scopes": () =>
         jsonResponse(200, { items: [] }),
       "PATCH /api/users/me/ai-agents/agent-hold-late": (init) => {
@@ -1000,6 +1028,8 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
         }),
       "GET /api/users/me/ai-agents": () =>
         jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-stale-undo/tokens": () =>
+        jsonResponse(200, { items: [] }),
       "GET /api/users/me/ai-agents/agent-stale-undo/project-scopes": () =>
         jsonResponse(200, { items: [] }),
       "PATCH /api/users/me/ai-agents/agent-stale-undo": (init) => {

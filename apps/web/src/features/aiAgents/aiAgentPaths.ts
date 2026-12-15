@@ -17,6 +17,17 @@ export function myAiAgentProjectScopesApiPath(agentId: string): string {
   return `/api/users/me/ai-agents/${encodeURIComponent(agentId)}/project-scopes`;
 }
 
+export function myAiAgentTokensApiPath(agentId: string): string {
+  return `/api/users/me/ai-agents/${encodeURIComponent(agentId)}/tokens`;
+}
+
+export function myAiAgentTokenRevokeApiPath(
+  agentId: string,
+  tokenId: string,
+): string {
+  return `/api/users/me/ai-agents/${encodeURIComponent(agentId)}/tokens/${encodeURIComponent(tokenId)}/revoke`;
+}
+
 export function myAiAgentProjectScopeApiPath(
   agentId: string,
   projectId: string,
@@ -58,4 +69,15 @@ export function adminAiAgentsApiPath(
 
 export function adminAiAgentStatusApiPath(agentId: string): string {
   return `/api/admin/ai-agents/${encodeURIComponent(agentId)}/status`;
+}
+
+/** `GET /admin/ai-agents/tokens?prefix=...` — the prefix is already truncated to `15` chars. */
+export function adminAiAgentTokensApiPath(prefix: string): string {
+  const searchParams = new URLSearchParams();
+  searchParams.set("prefix", prefix);
+  return `/api/admin/ai-agents/tokens?${searchParams.toString()}`;
+}
+
+export function adminAiAgentTokenRevokeApiPath(tokenId: string): string {
+  return `/api/admin/ai-agents/tokens/${encodeURIComponent(tokenId)}/revoke`;
 }
