@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { PatShieldModule } from '../aiAgents/patShield.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthDataRetentionService } from './authDataRetention.service.js';
 import { AuthService } from './auth.service.js';
@@ -37,7 +38,10 @@ import { SessionCookie } from './sessionCookie.js';
 import { SessionIssuer } from './sessionIssuer.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Session, LoginAttempt])],
+  imports: [
+    TypeOrmModule.forFeature([User, Session, LoginAttempt]),
+    PatShieldModule,
+  ],
   controllers: [AuthController],
   providers: [
     AuthService,
@@ -62,6 +66,7 @@ import { SessionIssuer } from './sessionIssuer.js';
   ],
   // What other feature modules need to protect their routes with SessionGuard.
   exports: [
+    PatShieldModule,
     AuthService,
     SessionCookie,
     SessionGuard,

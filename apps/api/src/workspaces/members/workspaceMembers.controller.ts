@@ -19,8 +19,11 @@ import {
   type WorkspaceMemberListResponse,
   type WorkspaceRoleChangePreview,
 } from '@repo/contracts';
+import { AllowAgentPat } from '../../auth/allowAgentPat.decorator.js';
+import { CurrentActor } from '../../auth/currentActor.decorator.js';
 import { SessionGuard } from '../../auth/guards/sessionGuard.js';
 import { CurrentUserId } from '../../auth/currentUser.decorator.js';
+import { accessActorId, type RequestActor } from '../../auth/requestAuth.js';
 import { CurrentWorkspace } from '../currentWorkspace.decorator.js';
 import type { MemberWorkspace } from '../repositories/workspaces.repository.js';
 import { WorkspaceRead, WorkspaceWrite } from '../workspaceAccess.decorator.js';
@@ -39,13 +42,14 @@ export class WorkspaceMembersController {
   constructor(private readonly service: WorkspaceMembersService) {}
 
   @Get('members')
+  @AllowAgentPat()
   @WorkspaceRead('workspace.members.view')
   list(
     @CurrentWorkspace() ws: MemberWorkspace,
-    @CurrentUserId() userId: string,
+    @CurrentActor() actor: RequestActor,
     @Req() req: Request & { requestId?: string },
   ): Promise<WorkspaceMemberListResponse> {
-    return this.service.list(ws, userId, req.requestId ?? '');
+    return this.service.list(ws, accessActorId(actor), req.requestId ?? '');
   }
 
   @Post('members')

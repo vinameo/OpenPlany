@@ -1118,6 +1118,8 @@ export const en = {
     "overview.activeValue": "{{active}} / {{total}} · Max {{max}}",
     "overview.connectionKeysPlaceholder": "Connection keys coming soon",
     "overview.operationalStatusPlaceholder": "Status monitoring coming soon",
+    "overview.operationalAttention_one": "{{count}} agent needs a loop check",
+    "overview.operationalAttention_other": "{{count}} agents need a loop check",
     "roleOption.viewer": "Viewer — Read only",
     "roleOption.commenter": "Commenter — View & comment",
     "roleOption.contributor": "Contributor — Work & update items",
@@ -1320,5 +1322,32 @@ export const en = {
       "Too many incorrect passwords. Try again in {{count}} minute.",
     "errors.tooManyPasswordAttempts_other":
       "Too many incorrect passwords. Try again in {{count}} minutes.",
+    "errors.agentTokenNotAllowed":
+      "Connection keys can't use this page. Open OpenPlany in your browser instead.",
+    "errors.patRateLimited":
+      "This connection key is making requests too quickly. Wait {{seconds}} seconds and try again.",
+    "errors.agentLoopDetected":
+      "This AI agent is stuck repeating the same error. Wait {{seconds}} seconds before trying again.",
+    "activity.connected": "Connected",
+    "activity.connectedTooltip": "Active within the last 2 minutes",
+    "activity.lastSeen": "Active {{time}}",
+    "activity.neverConnected": "Never connected",
+    "loopAlert.title": "AI Agent is stuck in a failing request loop",
+    "loopAlert.description":
+      "This AI agent kept sending the same invalid request, so OpenPlany paused it for {{seconds}} seconds to protect the server. Revoke the failing key if it keeps happening.",
+    "loopAlert.revokeFailingKey": "Revoke failing key",
+    "loopAlert.technicalDetails": "Technical details",
+    "loopAlert.rowPill": "Looping",
+    "loopAlert.loopCheckNeeded": "Loop check needed",
+    "loopAlert.tokenPrefixLabel": "Key prefix",
+    "loopAlert.errorCodeLabel": "Error code",
+    "loopAlert.routeLabel": "Route",
+    "loopAlert.trippedAtLabel": "Tripped at",
+    "loopAlert.tokenPrefixTooltip":
+      "The first characters of the connection key that was looping",
+    "loopAlert.operationalAttentionTooltip":
+      "AI agents that are paused or need a loop check",
+    "admin.loopingFilter": "Looping ({{count}})",
+    "admin.loopingFilterAriaLabel": "Show only looping AI agents ({{count}})",
   },
 } as const;

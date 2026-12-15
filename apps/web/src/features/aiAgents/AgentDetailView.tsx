@@ -17,6 +17,8 @@ import {
   type MyAiAgentResponse,
 } from "@repo/contracts";
 import { ArrowLeftIcon, BotIcon } from "../workspaces/icons";
+import { AiAgentActivityBadge } from "./AiAgentActivityBadge";
+import { AiAgentLoopAlertBanner } from "./AiAgentLoopAlertBanner";
 import { AgentConnectionKeysPanel } from "./AgentConnectionKeysPanel";
 import { AgentProjectScopesPanel } from "./AgentProjectScopesPanel";
 import {
@@ -184,11 +186,14 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
                 <Text size="sm" className={classes.handleCode}>
                   {`@${agent.handle}`}
                 </Text>
-                <Text size="xs" c="dimmed">
-                  {t("aiAgent:personal.enabledProjects", {
-                    count: agent.enabledProjectCount,
-                  })}
-                </Text>
+                <Group gap="xs" wrap="wrap" align="center">
+                  <AiAgentActivityBadge lastSeenAt={agent.lastSeenAt} />
+                  <Text size="xs" c="dimmed">
+                    {t("aiAgent:personal.enabledProjects", {
+                      count: agent.enabledProjectCount,
+                    })}
+                  </Text>
+                </Group>
               </Stack>
             </Group>
 
@@ -250,6 +255,13 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
           )}
         </Stack>
       </Paper>
+
+      {agent.loopAlert !== null && (
+        <AiAgentLoopAlertBanner
+          agentId={agent.id}
+          loopAlert={agent.loopAlert}
+        />
+      )}
 
       <div className={classes.detailGrid}>
         <Paper withBorder p="lg" radius="md" data-slot="agent-connection-keys">

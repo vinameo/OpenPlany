@@ -14,6 +14,7 @@ import type {
   ProjectAiAgentListResponse,
 } from '@repo/contracts';
 import { CurrentUserId } from '../auth/currentUser.decorator.js';
+import { AllowAgentPat } from '../auth/allowAgentPat.decorator.js';
 import { SessionGuard } from '../auth/guards/sessionGuard.js';
 import {
   CurrentProject,
@@ -34,6 +35,7 @@ export class ProjectAiAgentsController {
   constructor(private readonly aiAgentsService: AiAgentsService) {}
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}/ai-agents`)
+  @AllowAgentPat()
   @ProjectRead('project.members.view')
   list(
     @CurrentWorkspace() ws: MemberWorkspace,

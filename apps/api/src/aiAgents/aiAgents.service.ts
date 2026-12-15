@@ -337,6 +337,7 @@ export class AiAgentsService {
       workspaceId: ws.id,
       projectId: project.project.id,
       includeOwnerEmail,
+      now: this.clock.now(),
     });
   }
 

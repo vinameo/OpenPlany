@@ -7,6 +7,7 @@ import {
   PATH_METADATA,
 } from '@nestjs/common/constants.js';
 import { SessionGuard } from './auth/guards/sessionGuard.js';
+import { ALLOW_AGENT_PAT_KEY } from './auth/allowAgentPat.decorator.js';
 import { ALLOW_RESET_ONLY_KEY } from './auth/currentUser.decorator.js';
 import { MyPasswordChangeRateLimitGuard } from './users/myPasswordChangeRateLimitGuard.js';
 import { ProjectAccessGuard } from './projects/access/projectAccessGuard.js';
@@ -56,6 +57,7 @@ interface Route {
   workspacePermission?: unknown;
   writeLimit?: unknown;
   allowsResetOnly?: boolean;
+  allowsAgentPat?: boolean;
 }
 
 function sourceFiles(dir: string, suffix: string): string[] {
@@ -113,6 +115,10 @@ async function collectRoutes(): Promise<Route[]> {
           allowsResetOnly:
             (Reflect.getMetadata(ALLOW_RESET_ONLY_KEY, handler) ??
               Reflect.getMetadata(ALLOW_RESET_ONLY_KEY, exported) ??
+              false) === true,
+          allowsAgentPat:
+            (Reflect.getMetadata(ALLOW_AGENT_PAT_KEY, handler) ??
+              Reflect.getMetadata(ALLOW_AGENT_PAT_KEY, exported) ??
               false) === true,
         });
       }
@@ -405,6 +411,57 @@ describe('Architecture', () => {
       expect((route.writeLimit as WriteLimit | undefined)?.bucket).toBe(
         'project_ai_agent_write',
       );
+    }
+  });
+
+  it('TC09: forbids @AllowAgentPat() on admin, auth, users/me, workspace/project/member/state mutations (T03)', () => {
+    const isForbiddenAgentPatRoute = (route: Route): boolean => {
+      const { key, path } = route;
+      if (
+        path === '/admin' ||
+        path.startsWith('/admin/') ||
+        path === '/auth' ||
+        path.startsWith('/auth/') ||
+        path === '/users/me' ||
+        path.startsWith('/users/me/')
+      ) {
+        return true;
+      }
+      if (key.startsWith('GET ')) return false;
+      if (path !== '/workspaces' && !path.startsWith('/workspaces/')) {
+        return false;
+      }
+      // Only project work-item operational endpoints may accept agent writes;
+      // workspace, project settings, member and state mutations are all denied.
+      return !/^\/workspaces\/:slug\/projects\/:identifier\/work-items(\/|$)/.test(
+        path,
+      );
+    };
+
+    const forbidden = routes
+      .filter((r) => r.allowsAgentPat && isForbiddenAgentPatRoute(r))
+      .map((r) => r.key);
+    expect(forbidden).toEqual([]);
+  });
+
+  it('TC10: decorates operational workspace, project, member, state, priority, AI agent and work-item routes with @AllowAgentPat() (T03)', () => {
+    const expectedAllowed = [
+      'GET /workspaces',
+      'GET /workspaces/:slug',
+      'GET /workspaces/:slug/projects',
+      'GET /workspaces/:slug/projects/:identifier',
+      'GET /workspaces/:slug/states',
+      'GET /workspaces/:slug/projects/:identifier/states',
+      'GET /workspaces/:slug/projects/:identifier/priorities',
+      'GET /workspaces/:slug/members',
+      'GET /workspaces/:slug/projects/:identifier/members',
+      'GET /workspaces/:slug/projects/:identifier/ai-agents',
+      'POST /workspaces/:slug/projects/:identifier/work-items',
+    ];
+    for (const key of expectedAllowed) {
+      const route = routes.find((r) => r.key === key);
+      expect(route, `${key} must exist`).toBeDefined();
+      expect(route?.allowsAgentPat, `${key} must allow PAT`).toBe(true);
     }
   });
 

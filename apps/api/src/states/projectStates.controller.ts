@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { StateListResponse, StateMutationResponse } from '@repo/contracts';
 import type { Request } from 'express';
+import { AllowAgentPat } from '../auth/allowAgentPat.decorator.js';
 import { CurrentUserId } from '../auth/currentUser.decorator.js';
 import { SessionGuard } from '../auth/guards/sessionGuard.js';
 import {
@@ -37,6 +38,7 @@ export class ProjectStatesController {
   constructor(private readonly service: StatesService) {}
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}/states`)
+  @AllowAgentPat()
   @ProjectRead('project.states.view')
   async list(
     @CurrentWorkspace() ws: MemberWorkspace,

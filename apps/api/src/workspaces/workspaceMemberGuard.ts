@@ -7,6 +7,7 @@ import {
 import { workspaceSlugProblem } from '@repo/contracts';
 import type { Request } from 'express';
 import { ApiException } from '../common/apiException.js';
+import { accessActorId } from '../auth/requestAuth.js';
 import {
   type MemberWorkspace,
   WorkspacesRepository,
@@ -25,7 +26,7 @@ export class WorkspaceMemberGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const slug = request.params?.slug;
-    const userId = request.auth?.userId;
+    const auth = request.auth;
 
     if (
       !slug ||
@@ -37,11 +38,12 @@ export class WorkspaceMemberGuard implements CanActivate {
       });
     }
 
-    if (!userId) {
+    if (auth === undefined) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
         key: 'errors:http.unauthenticated',
       });
     }
+    const userId = accessActorId(auth);
 
     const workspace = await this.workspacesRepository.findForMember(
       slug,

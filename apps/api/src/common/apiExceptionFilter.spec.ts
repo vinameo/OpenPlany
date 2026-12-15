@@ -6,8 +6,18 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
+import type { PatRedisShieldService } from '../aiAgents/patRedisShield.service.js';
 import { ApiException } from './apiException.js';
 import { ApiExceptionFilter } from './apiExceptionFilter.js';
+
+function makeFilterResponse(): Partial<Response> {
+  return {
+    status: vi.fn().mockReturnThis(),
+    setHeader: vi.fn(),
+    vary: vi.fn(),
+    json: vi.fn(),
+  };
+}
 
 function createMockHost(
   req: Partial<Request>,
@@ -205,6 +215,145 @@ describe('ApiExceptionFilter (API B2.1, B4, B5.1, B5.3, INV-05, INV-07, AC-16)',
     expect(logStack).not.toContain(acceptLanguageHeader);
 
     loggerSpy.mockRestore();
+  });
+
+  describe('PAT error-loop tracking (TC11, TC13)', () => {
+    it('records 400/409/422 agent failures with the route template, method, error code and token prefix', async () => {
+      const recordBusinessError = vi.fn(
+        async (_params: Record<string, unknown>) => false,
+      );
+      const shield = {
+        recordBusinessError,
+      } as unknown as PatRedisShieldService;
+      const filter = new ApiExceptionFilter(shield);
+      const res = makeFilterResponse();
+      const req: Partial<Request> = {
+        requestId: 'req-loop-1',
+        method: 'POST',
+        url: '/api/workspaces/ws-a/projects/OPS/work-items',
+        route: {
+          path: '/api/workspaces/:slug/projects/:identifier/work-items',
+        },
+        headers: {
+          'accept-language': 'en',
+          authorization:
+            'Bearer op_pat_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        },
+        auth: {
+          actorKind: 'agent',
+          userId: 'agent-1',
+          ownerUserId: 'owner-1',
+          patId: 'pat-1',
+          isResetOnly: false,
+          isInstanceAdmin: false,
+        },
+      } as Partial<Request>;
+
+      filter.catch(
+        new ApiException(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', {
+          key: 'errors:checkHighlightedFields',
+        }),
+        createMockHost(req, res),
+      );
+
+      await vi.waitFor(() =>
+        expect(recordBusinessError).toHaveBeenCalledTimes(1),
+      );
+      expect(recordBusinessError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patId: 'pat-1',
+          method: 'POST',
+          routeTemplate:
+            '/api/workspaces/:slug/projects/:identifier/work-items',
+          tokenPrefix: 'op_pat_aaaaaaaa',
+          errorCode: 'VALIDATION_ERROR',
+        }),
+      );
+      expect(recordBusinessError.mock.calls[0]![0]).toMatchObject({
+        now: expect.any(Date),
+      });
+      await vi.waitFor(() =>
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ code: 'VALIDATION_ERROR' }),
+        ),
+      );
+    });
+
+    it('ignores non-tracked statuses, human requests, and Redis errors without breaking the response', async () => {
+      const recordBusinessError = vi.fn(
+        async (_params: Record<string, unknown>) => {
+          throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+        },
+      );
+      const shield = {
+        recordBusinessError,
+      } as unknown as PatRedisShieldService;
+      const filter = new ApiExceptionFilter(shield);
+      const warnSpy = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+
+      const humanRes = makeFilterResponse();
+      const humanReq: Partial<Request> = {
+        requestId: 'req-human',
+        method: 'POST',
+        route: { path: '/api/auth/sign-in' },
+        headers: { 'accept-language': 'en' },
+        auth: {
+          actorKind: 'human',
+          userId: 'user-1',
+          ownerUserId: null,
+          patId: null,
+          isResetOnly: false,
+          isInstanceAdmin: false,
+        },
+      } as Partial<Request>;
+      filter.catch(
+        new ApiException(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', {
+          key: 'errors:checkHighlightedFields',
+        }),
+        createMockHost(humanReq, humanRes),
+      );
+      expect(recordBusinessError).not.toHaveBeenCalled();
+      expect(humanRes.json).toHaveBeenCalled();
+
+      const notFoundRes = makeFilterResponse();
+      const notFoundReq: Partial<Request> = {
+        requestId: 'req-404',
+        method: 'GET',
+        route: { path: '/api/workspaces/:slug' },
+        headers: { 'accept-language': 'en' },
+        auth: {
+          actorKind: 'agent',
+          userId: 'agent-1',
+          ownerUserId: 'owner-1',
+          patId: 'pat-1',
+          isResetOnly: false,
+          isInstanceAdmin: false,
+        },
+      } as Partial<Request>;
+      filter.catch(
+        new ApiException(HttpStatus.NOT_FOUND, 'NOT_FOUND', {
+          key: 'errors:http.notFound',
+        }),
+        createMockHost(notFoundReq, notFoundRes),
+      );
+      expect(recordBusinessError).not.toHaveBeenCalled();
+      expect(notFoundRes.json).toHaveBeenCalled();
+
+      const failingRes = makeFilterResponse();
+      filter.catch(
+        new ApiException(HttpStatus.CONFLICT, 'WORK_ITEM_REQUEST_REUSED', {
+          key: 'workItem:errors.requestReused',
+        }),
+        createMockHost(notFoundReq, failingRes),
+      );
+      await vi.waitFor(() => expect(failingRes.json).toHaveBeenCalled());
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('pat_shield.loop_record_failed patId=pat-1'),
+      );
+      warnSpy.mockRestore();
+    });
   });
 
   describe('body-parser http-errors mapping (API B2.2, INV-16, AC-33, AC-36)', () => {

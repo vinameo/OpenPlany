@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
+import { PatRedisShieldService } from '../src/aiAgents/patRedisShield.service.js';
 import { configureApp } from '../src/common/configureApp.js';
 
 export interface E2eApp {
@@ -90,10 +91,12 @@ export async function createE2eApp(): Promise<E2eApp> {
   await app.listen(0, '127.0.0.1');
 
   const dataSource = app.get(DataSource);
+  const patShield = app.get(PatRedisShieldService);
   return {
     app,
     dataSource,
     reset: async () => {
+      await patShield.clearTestNamespace();
       await dataSource.transaction(async (manager) => {
         const savedDefaults = new Map<string, Record<string, unknown>[]>();
         for (const item of TABLES_WITH_DEFAULTS) {

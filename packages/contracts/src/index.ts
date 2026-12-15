@@ -77,3 +77,4 @@ export * from "./state.js";
 export * from "./priority.js";
 export * from "./aiAgent.js";
 export * from "./agentPat.js";
+export * from "./agentPatShield.js";
