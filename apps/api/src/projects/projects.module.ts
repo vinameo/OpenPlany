@@ -34,6 +34,7 @@ import {
 } from './tokens.js';
 
 import { RolesModule } from '../roles/roles.module.js';
+import { PatShieldModule } from '../aiAgents/patShield.module.js';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { RolesModule } from '../roles/roles.module.js';
     WorkspacesModule,
     RolesModule,
     ProjectAccessModule,
+    PatShieldModule,
     TypeOrmModule.forFeature([
       Project,
       ProjectMember,

@@ -104,6 +104,8 @@ describe('AiAgentsService & CreateAiAgentDto handle boundaries', () => {
     deactivatedByAdmin: false,
     enabledProjectCount: 0,
     activeTokenCount: 0,
+    lastSeenAt: null,
+    loopAlert: null,
     createdAt: fixedNow.toISOString(),
     updatedAt: fixedNow.toISOString(),
   };

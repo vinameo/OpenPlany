@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { Alert, Badge, Button, Paper, Stack, Table, Text } from "@mantine/core";
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Paper,
+  Stack,
+  Table,
+  Text,
+} from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import {
   PROJECT_ROLE_LABELS,
@@ -10,6 +19,7 @@ import { ProjectSettingsTitle } from "../projects/settings/ProjectSettingsTitle"
 import { SettingsSectionFrame } from "../settings/SettingsSectionFrame";
 import { useCurrentWorkspace } from "../workspaces/currentWorkspace/useCurrentWorkspace";
 import { BotIcon } from "../workspaces/icons";
+import { AiAgentActivityBadge, AiAgentLoopPill } from "./AiAgentActivityBadge";
 import { AiAgentIdentityCell, AiAgentSponsorCell } from "./AiAgentCells";
 import { mapAiAgentMutationError } from "./aiAgentErrors";
 import { showAiAgentUndoNotification } from "./aiAgentNotifications";
@@ -196,6 +206,12 @@ export function ProjectAiAgentsSettingsPage() {
                                 handle={item.handle}
                                 displayName={item.displayName}
                               />
+                              <Group gap="xs" wrap="wrap">
+                                <AiAgentActivityBadge
+                                  lastSeenAt={item.lastSeenAt}
+                                />
+                                {item.loopAlert !== null && <AiAgentLoopPill />}
+                              </Group>
                               {renderProjectAgentStatusBadge(
                                 item,
                                 statusLabels,

@@ -8,7 +8,9 @@ import {
   type AdminAiAgentListResponse,
   type AdminAiAgentResponse,
 } from '@repo/contracts';
+import { loadAgentTelemetry } from '../../../aiAgents/agentTelemetry.js';
 import { countEnabledProjectsForAgents } from '../../../aiAgents/countEnabledAgentProjects.js';
+import { PatRedisShieldService } from '../../../aiAgents/patRedisShield.service.js';
 import { User } from '../../../auth/entities/user.entity.js';
 import { containsIgnoringCaseAndAccentsSql } from '../../../database/findOperators.js';
 import { runTransactionWithRetry } from '../../../database/transactionRetry.js';
@@ -32,6 +34,8 @@ function toAdminAiAgentResponse(
       ? agent.adminDeactivatedAt.toISOString()
       : null,
     enabledProjectCount,
+    lastSeenAt: agent.lastActive ? agent.lastActive.toISOString() : null,
+    loopAlert: null,
     owner: {
       id: owner.id,
       displayName: owner.displayName ?? '',
@@ -48,11 +52,17 @@ function toAdminAiAgentResponse(
 export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
   private readonly logger = new Logger(TypeOrmAdminAiAgentsRepository.name);
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly patShield: PatRedisShieldService,
+  ) {
     super();
   }
 
-  async list(query: AdminAiAgentListQuery): Promise<AdminAiAgentListResponse> {
+  async list(
+    query: AdminAiAgentListQuery,
+    now: Date,
+  ): Promise<AdminAiAgentListResponse> {
     const manager = this.dataSource.manager;
     const page = Math.max(1, query.page ?? 1);
     const skip = (page - 1) * ADMIN_USERS_PAGE_SIZE;
@@ -134,6 +144,20 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
       );
     }
 
+    const telemetry = await loadAgentTelemetry({
+      manager,
+      patShield: this.patShield,
+      agents,
+      now,
+    });
+    for (const item of items) {
+      const entry = telemetry.get(item.id);
+      if (entry !== undefined) {
+        item.lastSeenAt = entry.lastSeenAt;
+        item.loopAlert = entry.loopAlert;
+      }
+    }
+
     return {
       items,
       total,
@@ -148,7 +172,7 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
     isActive: boolean;
     now: Date;
   }): Promise<UpdateAdminAiAgentStatusOutcome> {
-    return runTransactionWithRetry(
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<UpdateAdminAiAgentStatusOutcome> => {
         // Lock rows in id ASC order to prevent deadlocks across concurrent admin writes
@@ -245,5 +269,11 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
           ),
       },
     );
+    // Post-commit eviction on every admin deactivation, including an already
+    // paused agent (Change 0005 clarification).
+    if (outcome.kind === 'ok' && !params.isActive) {
+      await this.patShield.evictAgentCache(params.agentId);
+    }
+    return outcome;
   }
 }

@@ -35,6 +35,8 @@ function makeAgent(
     deactivatedByAdmin: false,
     enabledProjectCount: 0,
     activeTokenCount: 0,
+    lastSeenAt: null,
+    loopAlert: null,
     createdAt: "2026-12-10T00:00:00.000Z",
     updatedAt: "2026-12-10T00:00:00.000Z",
     ...overrides,

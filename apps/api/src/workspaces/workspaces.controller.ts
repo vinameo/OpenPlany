@@ -16,8 +16,11 @@ import type {
   WorkspaceResponse,
 } from '@repo/contracts';
 import type { Request, Response } from 'express';
+import { AllowAgentPat } from '../auth/allowAgentPat.decorator.js';
+import { CurrentActor } from '../auth/currentActor.decorator.js';
 import { CurrentUserId } from '../auth/currentUser.decorator.js';
 import { SessionGuard } from '../auth/guards/sessionGuard.js';
+import { accessActorId, type RequestActor } from '../auth/requestAuth.js';
 import {
   InstanceAdminDeniedMessage,
   InstanceAdminGuard,
@@ -72,16 +75,19 @@ export class WorkspacesController {
   }
 
   @Get()
-  list(@CurrentUserId() userId: string): Promise<WorkspaceListResponse> {
-    return this.workspacesService.listForMember(userId);
+  @AllowAgentPat()
+  list(@CurrentActor() actor: RequestActor): Promise<WorkspaceListResponse> {
+    return this.workspacesService.listForMember(accessActorId(actor));
   }
 
   @Get(':slug')
+  @AllowAgentPat()
   @UseGuards(WorkspaceMemberGuard)
   async getBySlug(
-    @CurrentUserId() userId: string,
+    @CurrentActor() actor: RequestActor,
     @CurrentWorkspace() workspace: MemberWorkspace,
   ): Promise<WorkspaceResponse> {
+    const userId = accessActorId(actor);
     // Spec API7: GET also records last_workspace_id. Awaited (never floating);
     // the service logs and absorbs a failed write so the read still succeeds.
     await this.workspacesService.rememberLastWorkspace(userId, workspace.id);

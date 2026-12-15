@@ -18,8 +18,11 @@ import {
   type ProjectMemberListResponse,
 } from '@repo/contracts';
 import type { Request } from 'express';
+import { AllowAgentPat } from '../../auth/allowAgentPat.decorator.js';
+import { CurrentActor } from '../../auth/currentActor.decorator.js';
 import { CurrentUserId } from '../../auth/currentUser.decorator.js';
 import { SessionGuard } from '../../auth/guards/sessionGuard.js';
+import { accessActorId, type RequestActor } from '../../auth/requestAuth.js';
 import { MemberCandidateQueryDto } from '../../common/memberCandidateQuery.dto.js';
 import { MemberUserIdParam } from '../../common/memberUserIdParam.js';
 import { CurrentWorkspace } from '../../workspaces/currentWorkspace.decorator.js';
@@ -42,14 +45,15 @@ export class ProjectMembersController {
   constructor(private readonly service: ProjectMembersService) {}
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}/members`)
+  @AllowAgentPat()
   @ProjectRead('project.members.view')
   list(
     @CurrentWorkspace() ws: MemberWorkspace,
     @CurrentProject() project: AccessibleProject,
-    @CurrentUserId() userId: string,
+    @CurrentActor() actor: RequestActor,
     @Req() req: Request & { requestId?: string },
   ): Promise<ProjectMemberListResponse> {
-    return this.service.list(ws, project, userId, req.requestId);
+    return this.service.list(ws, project, accessActorId(actor), req.requestId);
   }
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}/member-candidates`)

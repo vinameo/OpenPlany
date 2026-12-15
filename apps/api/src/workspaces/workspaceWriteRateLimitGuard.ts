@@ -9,6 +9,7 @@ import {
 import { ModuleRef, Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { Clock } from '../auth/clock.js';
+import { accessActorId } from '../auth/requestAuth.js';
 import { ApiException } from '../common/apiException.js';
 import { SlidingWindowLimiter } from '../common/slidingWindowLimiter.js';
 import { WRITE_LIMIT_KEY, type WriteLimit } from '../common/writeLimit.js';
@@ -28,13 +29,13 @@ export class WorkspaceWriteRateLimitGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
-    const userId = request.auth?.userId;
-
-    if (!userId) {
+    const auth = request.auth;
+    if (auth === undefined) {
       throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
         key: 'errors:http.unauthenticated',
       });
     }
+    const userId = accessActorId(auth);
 
     const writeLimit = this.reflector.get<WriteLimit | undefined>(
       WRITE_LIMIT_KEY,

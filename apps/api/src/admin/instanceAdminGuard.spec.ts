@@ -36,7 +36,10 @@ describe('InstanceAdminGuard', () => {
     const guard = new InstanceAdminGuard();
     const context = contextFor({
       auth: {
+        actorKind: 'human',
         userId: 'admin-1',
+        ownerUserId: null,
+        patId: null,
         isResetOnly: false,
         isInstanceAdmin: true,
       },
@@ -53,7 +56,10 @@ describe('InstanceAdminGuard', () => {
     const guard = new InstanceAdminGuard();
     const context = contextFor({
       auth: {
+        actorKind: 'human',
         userId: 'user-1',
+        ownerUserId: null,
+        patId: null,
         isResetOnly: false,
         isInstanceAdmin: false,
       },
@@ -87,7 +93,10 @@ describe('InstanceAdminGuard', () => {
     const guard = new InstanceAdminGuard(reflector);
     const context = contextFor({
       auth: {
+        actorKind: 'human',
         userId: 'user-1',
+        ownerUserId: null,
+        patId: null,
         isResetOnly: false,
         isInstanceAdmin: false,
       },

@@ -11,6 +11,7 @@ import {
 import type { Request } from 'express';
 import type { MessageKey } from '@repo/contracts';
 import { Clock } from '../auth/clock.js';
+import { accessActorId } from '../auth/requestAuth.js';
 import { ApiException, type ApiErrorCode } from './apiException.js';
 import { SlidingWindowLimiter } from './slidingWindowLimiter.js';
 
@@ -42,13 +43,13 @@ export function createActorRateLimitGuard(
 
     canActivate(context: ExecutionContext): boolean {
       const request = context.switchToHttp().getRequest<Request>();
-      const userId = request.auth?.userId;
-
-      if (!userId) {
+      const auth = request.auth;
+      if (auth === undefined) {
         throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
           key: 'errors:http.unauthenticated',
         });
       }
+      const userId = accessActorId(auth);
 
       const decision = this.limiter.hit(userId, this.clock.now());
       if (!decision.allowed) {

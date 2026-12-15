@@ -12,6 +12,7 @@ export type UpdateAdminAiAgentStatusOutcome =
 export abstract class AdminAiAgentsRepository {
   abstract list(
     query: AdminAiAgentListQuery,
+    now: Date,
   ): Promise<AdminAiAgentListResponse>;
 
   abstract updateStatus(params: {

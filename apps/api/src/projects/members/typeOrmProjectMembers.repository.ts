@@ -34,6 +34,7 @@ import { Project } from '../entities/project.entity.js';
 import { ProjectMember } from '../entities/projectMember.entity.js';
 import { ProjectMemberRoleHistory } from '../entities/projectMemberRoleHistory.entity.js';
 import { revokeAgentScopesForOwner } from '../../aiAgents/revokeAgentScopes.js';
+import { PatRedisShieldService } from '../../aiAgents/patRedisShield.service.js';
 import { recordProjectRoleChanges } from '../repositories/projectRoleHistory.js';
 import {
   ACTIVE_PROJECT,
@@ -81,6 +82,7 @@ export class TypeOrmProjectMembersRepository implements ProjectMembersRepository
     private readonly dataSource: DataSource,
     private readonly accessResolver: ProjectAccessResolver,
     private readonly policyStore: ProjectAccessPolicyStore,
+    private readonly patShield: PatRedisShieldService,
   ) {}
 
   async list(
@@ -242,9 +244,17 @@ export class TypeOrmProjectMembersRepository implements ProjectMembersRepository
     input: AddProjectMembersInput,
   ): Promise<AddProjectMembersResult> {
     try {
-      return await runTransactionWithRetry(
+      const revokedOwnerIds = new Set<string>();
+      const outcome = await runTransactionWithRetry(
         this.dataSource,
-        (manager) => addMembersOnce(manager, this.accessResolver, input),
+        (manager) =>
+          addMembersOnce(
+            manager,
+            this.accessResolver,
+            this.patShield,
+            input,
+            revokedOwnerIds,
+          ),
         {
           maxAttempts: MAX_ADD_ATTEMPTS,
           retryOnUnique: PROJECT_MEMBER_UNIQUE,
@@ -255,6 +265,12 @@ export class TypeOrmProjectMembersRepository implements ProjectMembersRepository
           },
         },
       );
+      if (outcome.status === 'added') {
+        for (const ownerId of revokedOwnerIds) {
+          await this.patShield.evictOwnerCache(ownerId);
+        }
+      }
+      return outcome;
     } catch (err: unknown) {
       // Every other reference is locked before the write, so only a role the
       // `roles` table no longer holds can break a foreign key here.
@@ -299,7 +315,9 @@ export class TypeOrmProjectMembersRepository implements ProjectMembersRepository
 async function addMembersOnce(
   manager: EntityManager,
   accessResolver: ProjectAccessResolver,
+  patShield: PatRedisShieldService,
   input: AddProjectMembersInput,
+  revokedOwnerIds?: Set<string>,
 ): Promise<AddProjectMembersResult> {
   const { workspaceId, projectId, actorId, now } = input;
 
@@ -458,7 +476,9 @@ async function addMembersOnce(
       projectIds: [projectId],
       ownerUserId: member.userId,
       now,
+      patShield,
     });
+    revokedOwnerIds?.add(member.userId);
   }
 
   // 8. History

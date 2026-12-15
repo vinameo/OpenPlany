@@ -1,3 +1,4 @@
+import type { AgentActivityTelemetry } from "./agentPatShield.js";
 import { effectiveProjectRole, type ProjectAccess } from "./projectAccess.js";
 import type { ProjectAccessPolicies } from "./projectAccessPolicy.js";
 import type { ProjectRolePermissions } from "./projectPermissions.js";
@@ -182,7 +183,7 @@ export interface UpdateAiAgentRequest {
   isActive?: boolean;
 }
 
-export interface MyAiAgentResponse {
+export interface MyAiAgentResponse extends AgentActivityTelemetry {
   id: string;
   handle: string;
   displayName: string;
@@ -235,7 +236,7 @@ export interface AiAgentSponsorSummary {
   isActive: boolean;
 }
 
-export interface ProjectAiAgentItemResponse {
+export interface ProjectAiAgentItemResponse extends AgentActivityTelemetry {
   agentId: string;
   handle: string;
   displayName: string;
@@ -268,7 +269,7 @@ export interface UpdateAdminAiAgentStatusRequest {
   isActive: boolean;
 }
 
-export interface AdminAiAgentResponse {
+export interface AdminAiAgentResponse extends AgentActivityTelemetry {
   id: string;
   handle: string;
   displayName: string;

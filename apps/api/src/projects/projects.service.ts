@@ -50,11 +50,13 @@ export class ProjectsService {
     workspace: MemberWorkspace,
     userId: string,
     requestId?: string,
+    agentUserId?: string,
   ): Promise<ProjectListResponse> {
     const { projects, total } = await this.resolver.forWorkspace({
       workspaceId: workspace.id,
       userId,
       workspaceRole: workspace.role,
+      ...(agentUserId === undefined ? {} : { agentUserId }),
     });
 
     const truncated = total > projects.length;

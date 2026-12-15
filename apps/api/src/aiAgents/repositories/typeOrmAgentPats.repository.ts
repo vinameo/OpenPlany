@@ -8,6 +8,7 @@ import {
 import { User } from '../../auth/entities/user.entity.js';
 import { runTransactionWithRetry } from '../../database/transactionRetry.js';
 import { PersonalAccessToken } from '../entities/personalAccessToken.entity.js';
+import { PatRedisShieldService } from '../patRedisShield.service.js';
 import {
   AgentPatsRepository,
   type IssueOwnedAgentPatOutcome,
@@ -39,7 +40,10 @@ function toAgentPatItemResponse(
 export class TypeOrmAgentPatsRepository extends AgentPatsRepository {
   private readonly logger = new Logger(TypeOrmAgentPatsRepository.name);
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly patShield: PatRedisShieldService,
+  ) {
     super();
   }
 
@@ -189,7 +193,13 @@ export class TypeOrmAgentPatsRepository extends AgentPatsRepository {
     tokenId: string;
     now: Date;
   }): Promise<RevokeOwnedAgentPatOutcome> {
-    return runTransactionWithRetry(
+    let evictionTarget: {
+      patId: string;
+      tokenHash: string;
+      agentUserId: string;
+      ownerUserId: string;
+    } | null = null;
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<RevokeOwnedAgentPatOutcome> => {
         // 1. Lock the owner row first (deterministic lock order, L11).
@@ -245,6 +255,13 @@ export class TypeOrmAgentPatsRepository extends AgentPatsRepository {
           pat.revokeReason = 'owner_revoked';
         }
 
+        evictionTarget = {
+          patId: pat.id,
+          tokenHash: pat.tokenHash,
+          agentUserId: pat.agentUserId,
+          ownerUserId: pat.ownerUserId,
+        };
+
         return { kind: 'ok', pat: toAgentPatItemResponse(pat) };
       },
       {
@@ -255,5 +272,9 @@ export class TypeOrmAgentPatsRepository extends AgentPatsRepository {
           ),
       },
     );
+    if (outcome.kind === 'ok' && evictionTarget !== null) {
+      await this.patShield.evictPat(evictionTarget);
+    }
+    return outcome;
   }
 }

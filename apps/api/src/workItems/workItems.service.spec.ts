@@ -1,7 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessibleProject } from '../projects/access/projectAccessResolver.js';
-import type { WorkItem } from './entities/workItem.entity.js';
+import { WorkItem } from './entities/workItem.entity.js';
 import type { WorkItemEvents } from './events/workItemEvents.js';
 import type {
   CreateWorkItemRepoInput,
@@ -120,6 +120,44 @@ describe('WorkItemsService', () => {
       actorId: 'user-1',
       number: 1,
       requestId: 'req-1',
+    });
+  });
+
+  it('TC07: passes owner actor, child agent id and agent audit id separately for PAT calls', async () => {
+    const { service, createRepoMock, onWorkItemCreated } = setup({
+      status: 'created',
+      workItem: Object.assign(new WorkItem(), sampleWorkItem, {
+        createdById: 'agent-1',
+      }),
+    });
+
+    const res = await service.create({
+      workspaceId: 'ws-1',
+      project,
+      actorId: 'owner-1',
+      agentUserId: 'agent-1',
+      createdById: 'agent-1',
+      title: 'Fix login',
+      description: '## Steps',
+      idempotencyKey: 'key-agent',
+      requestId: 'req-agent',
+    });
+
+    expect(res.workItem.createdById).toBe('agent-1');
+    expect(createRepoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: 'owner-1',
+        agentUserId: 'agent-1',
+        createdById: 'agent-1',
+      }),
+    );
+    expect(onWorkItemCreated).toHaveBeenCalledWith({
+      workItemId: 'wi-1',
+      projectId: 'proj-1',
+      workspaceId: 'ws-1',
+      actorId: 'agent-1',
+      number: 1,
+      requestId: 'req-agent',
     });
   });
 

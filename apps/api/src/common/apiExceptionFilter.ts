@@ -5,12 +5,14 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
   DEFAULT_LANGUAGE,
   type Language,
   type MessageKey,
+  PAT_TOKEN_PREFIX_LENGTH,
 } from '@repo/contracts';
 import {
   ApiException,
@@ -18,8 +20,28 @@ import {
   type ApiErrorCode,
   resolveApiFields,
 } from './apiException.js';
+import { PatRedisShieldService } from '../aiAgents/patRedisShield.service.js';
 import { translateMessageRef } from '../i18n/i18n.js';
 import { getRequestLanguage } from '../i18n/language.middleware.js';
+import { redisErrorCode } from '../redis/redis.module.js';
+
+const LOOP_TRACKED_STATUSES: ReadonlySet<number> = new Set([400, 409, 422]);
+
+function routeTemplateOf(request: Request): string | null {
+  const route: unknown = (request as { route?: unknown }).route;
+  if (typeof route !== 'object' || route === null) return null;
+  const path = (route as { path?: unknown }).path;
+  return typeof path === 'string' && path.length > 0 ? path : null;
+}
+
+function bearerTokenPrefixOf(request: Request): string {
+  const header = request.headers?.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return '';
+  return header.slice(
+    'Bearer '.length,
+    'Bearer '.length + PAT_TOKEN_PREFIX_LENGTH,
+  );
+}
 
 const DEFAULT_CODES: Partial<Record<number, ApiErrorCode>> = {
   [HttpStatus.BAD_REQUEST]: 'VALIDATION_ERROR',
@@ -98,6 +120,8 @@ function mapBodyParserError(err: BodyParserHttpError): {
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
 
+  constructor(@Optional() private readonly patShield?: PatRedisShieldService) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<Request>();
@@ -115,10 +139,74 @@ export class ApiExceptionFilter implements ExceptionFilter {
         exception instanceof Error ? exception.stack : String(exception),
       );
     }
+
+    if (this.shouldTrackPatLoopError(request, body)) {
+      void this.trackPatLoopError(request, body, requestId).then(() => {
+        this.writeResponse(response, body);
+      });
+      return;
+    }
+    this.writeResponse(response, body);
+  }
+
+  private writeResponse(response: Response, body: ApiErrorBody): void {
     if (body.retryAfterSeconds !== undefined) {
       response.setHeader('Retry-After', String(body.retryAfterSeconds));
     }
     response.status(body.statusCode).json(body);
+  }
+
+  private shouldTrackPatLoopError(
+    request: Request,
+    body: ApiErrorBody,
+  ): boolean {
+    if (this.patShield === undefined) return false;
+    if (!LOOP_TRACKED_STATUSES.has(body.statusCode)) return false;
+    const auth = request.auth;
+    return (
+      auth?.actorKind === 'agent' &&
+      typeof auth.patId === 'string' &&
+      auth.patId.length > 0 &&
+      routeTemplateOf(request) !== null
+    );
+  }
+
+  private async trackPatLoopError(
+    request: Request,
+    body: ApiErrorBody,
+    requestId: string,
+  ): Promise<void> {
+    const auth = request.auth;
+    const routeTemplate = routeTemplateOf(request);
+    if (
+      this.patShield === undefined ||
+      auth?.actorKind !== 'agent' ||
+      typeof auth.patId !== 'string' ||
+      routeTemplate === null
+    ) {
+      return;
+    }
+    const method =
+      typeof request.method === 'string' ? request.method.toUpperCase() : '';
+    try {
+      const tripped = await this.patShield.recordBusinessError({
+        patId: auth.patId,
+        method,
+        routeTemplate,
+        tokenPrefix: bearerTokenPrefixOf(request),
+        errorCode: body.code,
+        now: new Date(),
+      });
+      if (tripped) {
+        this.logger.warn(
+          `pat_shield.loop_tripped patId=${auth.patId} method=${method} route=${routeTemplate} code=${body.code} requestId=${requestId}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `pat_shield.loop_record_failed patId=${auth.patId} requestId=${requestId} code=${redisErrorCode(error)}`,
+      );
+    }
   }
 
   private toBody(

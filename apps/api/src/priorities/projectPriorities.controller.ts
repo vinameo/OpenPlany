@@ -1,5 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import type { PriorityListResponse } from '@repo/contracts';
+import { AllowAgentPat } from '../auth/allowAgentPat.decorator.js';
 import { SessionGuard } from '../auth/guards/sessionGuard.js';
 import {
   CurrentProject,
@@ -17,6 +18,7 @@ export class ProjectPrioritiesController {
   constructor(private readonly service: PrioritiesService) {}
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}/priorities`)
+  @AllowAgentPat()
   @ProjectRead('project.workitems.view')
   async list(
     @CurrentWorkspace() ws: MemberWorkspace,

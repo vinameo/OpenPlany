@@ -9,6 +9,7 @@ import {
   Stack,
   Text,
   Title,
+  Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import { Link, useNavigate, useParams } from "react-router";
@@ -30,6 +31,7 @@ import { workspacePath } from "../workspaces/workspacePaths";
 import { BotIcon, PlusIcon } from "../workspaces/icons";
 import { useWorkspaces } from "../workspaces/useWorkspaces";
 import { AccountMobileNav, AccountSidebar } from "./AccountSidebar";
+import { AiAgentActivityBadge, AiAgentLoopPill } from "./AiAgentActivityBadge";
 import { AgentDetailView } from "./AgentDetailView";
 import { CreateAiAgentModal } from "./CreateAiAgentModal";
 import { useMyAiAgentsQuery } from "./api/aiAgentQueries";
@@ -62,6 +64,10 @@ function OwnedAgentCard({ agent, onOpen }: OwnedAgentCardProps) {
               <Text size="sm" className={classes.handleCode}>
                 {`@${agent.handle}`}
               </Text>
+              <Group gap="xs" wrap="wrap">
+                <AiAgentActivityBadge lastSeenAt={agent.lastSeenAt} />
+                {agent.loopAlert !== null && <AiAgentLoopPill kind="check" />}
+              </Group>
             </Stack>
           </Group>
           {!agent.isActive && !agent.deactivatedByAdmin && (
@@ -127,6 +133,9 @@ export function PersonalAiAgentsPage() {
     (sum, agent) => sum + agent.activeTokenCount,
     0,
   );
+  const attentionCount = items.filter(
+    (agent) => agent.loopAlert !== null,
+  ).length;
 
   const selectedAgent = agentId
     ? (items.find((agent) => agent.id === agentId) ?? null)
@@ -221,13 +230,31 @@ export function PersonalAiAgentsPage() {
               {t("agentPat:overview.activeKeys", { count: activeKeyCount })}
             </Text>
           </Paper>
-          <Paper withBorder p="md" radius="md">
+          <Paper
+            withBorder
+            p="md"
+            radius="md"
+            data-slot="overview-operational-status"
+          >
             <Text size="xs" c="dimmed">
               {t("aiAgent:overview.operationalStatus")}
             </Text>
-            <Text size="sm" c="dimmed" mt={4}>
-              {t("aiAgent:overview.operationalStatusPlaceholder")}
-            </Text>
+            {agentsQuery.data ? (
+              <Tooltip
+                label={t("agentPat:loopAlert.operationalAttentionTooltip")}
+                withArrow
+              >
+                <Text fw={600} mt={4} className={classes.tabularNums}>
+                  {t("aiAgent:overview.operationalAttention", {
+                    count: attentionCount,
+                  })}
+                </Text>
+              </Tooltip>
+            ) : (
+              <Text size="sm" c="dimmed" mt={4}>
+                {t("aiAgent:overview.operationalStatusPlaceholder")}
+              </Text>
+            )}
           </Paper>
         </div>
 

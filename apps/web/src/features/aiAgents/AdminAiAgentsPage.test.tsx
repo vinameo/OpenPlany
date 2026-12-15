@@ -67,6 +67,8 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
         displayName: "Binh Coder 1",
         isActive: true,
         adminDeactivatedAt: null,
+        lastSeenAt: null,
+        loopAlert: null,
         enabledProjectCount: 2,
         owner: {
           id: "u-binh",
@@ -84,6 +86,8 @@ describe("AdminAiAgentsPage (/admin/ai-agents) — TC32", () => {
         displayName: "Linh Triage",
         isActive: true,
         adminDeactivatedAt: null,
+        lastSeenAt: null,
+        loopAlert: null,
         enabledProjectCount: 1,
         owner: {
           id: "u-linh",
@@ -262,6 +266,8 @@ describe("AdminAiAgentsPage Smart Search and chips — TC14", () => {
         displayName: "<img src=x onerror=alert(1)>",
         isActive: true,
         adminDeactivatedAt: null,
+        lastSeenAt: null,
+        loopAlert: null,
         enabledProjectCount: 1,
         owner: {
           id: "u-evil",
@@ -279,6 +285,8 @@ describe("AdminAiAgentsPage Smart Search and chips — TC14", () => {
         displayName: "Linh Triage",
         isActive: false,
         adminDeactivatedAt: null,
+        lastSeenAt: null,
+        loopAlert: null,
         enabledProjectCount: 2,
         owner: {
           id: "u-linh",
@@ -414,6 +422,8 @@ describe("AdminAiAgentsPage Smart Search and chips — TC14", () => {
       displayName: "Binh Coder 1",
       isActive: true,
       adminDeactivatedAt: null,
+      lastSeenAt: null,
+      loopAlert: null,
       enabledProjectCount: 1,
       owner: {
         id: "u-binh",
@@ -496,6 +506,8 @@ describe("AdminAiAgentsPage admin hold — TC12", () => {
         displayName: "Linh Triage",
         isActive: false,
         adminDeactivatedAt: heldAt,
+        lastSeenAt: null,
+        loopAlert: null,
         enabledProjectCount: 1,
         owner: {
           id: "u-linh",

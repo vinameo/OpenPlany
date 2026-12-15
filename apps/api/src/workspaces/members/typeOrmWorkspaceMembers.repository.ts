@@ -28,6 +28,7 @@ import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.j
 import { Project } from '../../projects/entities/project.entity.js';
 import { ProjectMember } from '../../projects/entities/projectMember.entity.js';
 import { revokeAgentScopesForOwner } from '../../aiAgents/revokeAgentScopes.js';
+import { PatRedisShieldService } from '../../aiAgents/patRedisShield.service.js';
 import {
   ACTIVE_PROJECT,
   assignedProjectAdmins,
@@ -95,6 +96,7 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
     private readonly dataSource: DataSource,
     private readonly accessResolver: ProjectAccessResolver,
     private readonly policyStore: ProjectAccessPolicyStore,
+    private readonly patShield: PatRedisShieldService,
   ) {
     super();
   }
@@ -325,9 +327,10 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
       now,
     } = input;
 
-    return await runTransactionWithRetry(
+    let revokedOwnerScopes = false;
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
-      async (manager) => {
+      async (manager): Promise<ChangeRoleResult> => {
         // 1. Lock workspace; a soft-deleted one is gone, as in addMembers.
         const ws = await manager.findOne(Workspace, {
           select: { id: true },
@@ -448,7 +451,9 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
             workspaceId,
             ownerUserId: targetUserId,
             now,
+            patShield: this.patShield,
           });
+          revokedOwnerScopes = true;
         }
 
         if (applied.role === null) {
@@ -551,6 +556,10 @@ export class TypeOrmWorkspaceMembersRepository extends WorkspaceMembersRepositor
         },
       },
     );
+    if (outcome.status === 'success' && revokedOwnerScopes) {
+      await this.patShield.evictOwnerCache(targetUserId);
+    }
+    return outcome;
   }
 }
 

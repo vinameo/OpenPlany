@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import { Clock } from '../../auth/clock.js';
 import { ApiException } from '../../common/apiException.js';
 import { SlidingWindowLimiter } from '../../common/slidingWindowLimiter.js';
+import { accessActorId, agentUserIdOf } from '../../auth/requestAuth.js';
 import { ProjectEvents } from '../events/projectEvents.js';
 import {
   PROJECT_LOOKUP_ALERT_LIMITER,
@@ -55,10 +56,12 @@ export class ProjectAccessGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const workspace = request.workspace;
-    const userId = request.auth?.userId;
-    if (workspace === undefined || userId === undefined) {
+    const auth = request.auth;
+    if (workspace === undefined || auth === undefined) {
       throw new Error('ProjectAccessGuard must run after WorkspaceMemberGuard');
     }
+    const userId = accessActorId(auth);
+    const agentUserId = agentUserIdOf(auth);
     const identifier: unknown = request.params?.[PROJECT_ROUTE_PARAM];
     if (typeof identifier !== 'string') {
       throw new Error(
@@ -71,6 +74,7 @@ export class ProjectAccessGuard implements CanActivate {
           workspaceId: workspace.id,
           userId,
           workspaceRole: workspace.role,
+          ...(agentUserId === undefined ? {} : { agentUserId }),
           identifier,
         })
       : { kind: 'not_found' };

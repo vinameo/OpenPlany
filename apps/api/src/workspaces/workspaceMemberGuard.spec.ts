@@ -85,4 +85,28 @@ describe('WorkspaceMemberGuard', () => {
     expect(allowed).toBe(true);
     expect(request.workspace).toEqual(ws);
   });
+
+  it('TC10: looks up workspace membership for the sponsoring owner on agent PAT calls', async () => {
+    const ws = makeMemberWorkspace({ slug: 'acme-corp' });
+    repository.memberWorkspaces = [ws];
+    let lookedUpUserId: string | null = null;
+    repository.findForMember = (slug: string, userId: string) => {
+      lookedUpUserId = userId;
+      return Promise.resolve(
+        repository.memberWorkspaces.find((w) => w.slug === slug) ?? null,
+      );
+    };
+
+    const { context, request } = makeContext({ slug: 'acme-corp' }, {
+      actorKind: 'agent',
+      userId: 'agent-1',
+      ownerUserId: 'owner-1',
+      patId: 'pat-1',
+    } as { userId: string });
+
+    const allowed = await guard.canActivate(context);
+    expect(allowed).toBe(true);
+    expect(lookedUpUserId).toBe('owner-1');
+    expect(request.workspace).toEqual(ws);
+  });
 });

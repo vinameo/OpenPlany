@@ -70,6 +70,20 @@ describe('ProjectsService', () => {
       expect(res.truncated).toBe(false);
     });
 
+    it('TC10: forwards ownerUserId and agentUserId to ProjectAccessResolver on agent PAT calls', async () => {
+      const { service, resolver } = makeSetup();
+      const ws = makeMemberWorkspace();
+
+      await service.list(ws, 'owner-1', undefined, 'agent-1');
+
+      expect(resolver.lastInput).toMatchObject({
+        workspaceId: 'ws-1',
+        userId: 'owner-1',
+        workspaceRole: 'admin',
+        agentUserId: 'agent-1',
+      });
+    });
+
     it('returns project list with members when viewer has project.members.view (AC-09, AC-10)', async () => {
       const { service, resolver, repository } = makeSetup();
       const ws = makeMemberWorkspace({
