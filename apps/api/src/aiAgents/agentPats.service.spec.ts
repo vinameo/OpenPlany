@@ -9,6 +9,7 @@ import {
   PAT_RAW_LENGTH,
   PAT_RAW_PATTERN,
   PAT_TOKEN_PREFIX_LENGTH,
+  type AgentPatItemResponse,
 } from '@repo/contracts';
 import {
   FakeClock,
@@ -30,11 +31,25 @@ import { PAT_ISSUE_REAUTH_CONFIRMATION_OPTIONS } from './patIssueConfirmation.js
 import {
   AgentPatsRepository,
   type IssueOwnedAgentPatOutcome,
+  type ListOwnedAgentPatsOutcome,
+  type RevokeOwnedAgentPatOutcome,
 } from './repositories/agentPats.repository.js';
 
 const OWNER_PASSWORD = 'Secret123!';
 const fixedNow = new Date('2026-12-10T10:00:00.000Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const samplePatItem: AgentPatItemResponse = {
+  id: '33333333-3333-4333-8333-333333333333',
+  name: 'MacBook M3',
+  tokenPrefix: 'op_pat_seed0001',
+  expiresAt: new Date(fixedNow.getTime() + 90 * DAY_MS).toISOString(),
+  lastUsedAt: null,
+  lastUsedIp: null,
+  revokedAt: null,
+  revokeReason: null,
+  createdAt: fixedNow.toISOString(),
+};
 
 class StubAgentPatsRepository extends AgentPatsRepository {
   result: IssueOwnedAgentPatOutcome = {
@@ -47,8 +62,24 @@ class StubAgentPatsRepository extends AgentPatsRepository {
       createdAt: fixedNow,
     },
   };
+  listResult: ListOwnedAgentPatsOutcome = {
+    kind: 'ok',
+    items: [samplePatItem],
+  };
+  revokeResult: RevokeOwnedAgentPatOutcome = {
+    kind: 'ok',
+    pat: {
+      ...samplePatItem,
+      revokedAt: fixedNow.toISOString(),
+      revokeReason: 'owner_revoked',
+    },
+  };
   calls = 0;
+  listCalls = 0;
+  revokeCalls = 0;
   lastParams?: Parameters<AgentPatsRepository['issueOwnedAgentPat']>[0];
+  lastListParams?: Parameters<AgentPatsRepository['listOwnedAgentPats']>[0];
+  lastRevokeParams?: Parameters<AgentPatsRepository['revokeOwnedAgentPat']>[0];
 
   async issueOwnedAgentPat(
     params: Parameters<AgentPatsRepository['issueOwnedAgentPat']>[0],
@@ -56,6 +87,22 @@ class StubAgentPatsRepository extends AgentPatsRepository {
     this.calls += 1;
     this.lastParams = params;
     return this.result;
+  }
+
+  async listOwnedAgentPats(
+    params: Parameters<AgentPatsRepository['listOwnedAgentPats']>[0],
+  ): Promise<ListOwnedAgentPatsOutcome> {
+    this.listCalls += 1;
+    this.lastListParams = params;
+    return this.listResult;
+  }
+
+  async revokeOwnedAgentPat(
+    params: Parameters<AgentPatsRepository['revokeOwnedAgentPat']>[0],
+  ): Promise<RevokeOwnedAgentPatOutcome> {
+    this.revokeCalls += 1;
+    this.lastRevokeParams = params;
+    return this.revokeResult;
   }
 }
 
@@ -293,6 +340,117 @@ describe('AgentPatsService (T02 minting)', () => {
       HttpStatus.BAD_REQUEST,
       'CURRENT_PASSWORD_INCORRECT',
     );
+  });
+
+  it('TC12 (unit): listOwnedAgentPats returns the repository items untouched, with the clock as of now', async () => {
+    const { pat } = buildConfirmations();
+    const clock: Clock = new FakeClock(fixedNow);
+    const repo = new StubAgentPatsRepository();
+    const service = new AgentPatsService(repo, pat, clock);
+
+    const response = await service.listOwnedAgentPats({
+      actorId: 'owner-1',
+      agentId: '22222222-2222-4222-8222-222222222222',
+    });
+
+    expect(response).toEqual({ items: [samplePatItem] });
+    expect(repo.listCalls).toBe(1);
+    expect(repo.lastListParams?.ownerUserId).toBe('owner-1');
+    expect(repo.lastListParams?.agentId).toBe(
+      '22222222-2222-4222-8222-222222222222',
+    );
+    expect(repo.lastListParams?.now).toBe(fixedNow);
+  });
+
+  it('TC12 (unit): revokeOwnedAgentPat returns the stored row and stamps the call with the clock now (idempotent mapping)', async () => {
+    const { pat } = buildConfirmations();
+    const clock: Clock = new FakeClock(fixedNow);
+    const repo = new StubAgentPatsRepository();
+    const service = new AgentPatsService(repo, pat, clock);
+
+    const revoked = await service.revokeOwnedAgentPat({
+      actorId: 'owner-1',
+      agentId: '22222222-2222-4222-8222-222222222222',
+      tokenId: '33333333-3333-4333-8333-333333333333',
+      requestId: 'req-revoke-1',
+    });
+
+    expect(revoked.revokedAt).toBe(fixedNow.toISOString());
+    expect(revoked.revokeReason).toBe('owner_revoked');
+    expect(repo.revokeCalls).toBe(1);
+    expect(repo.lastRevokeParams?.ownerUserId).toBe('owner-1');
+    expect(repo.lastRevokeParams?.tokenId).toBe(
+      '33333333-3333-4333-8333-333333333333',
+    );
+    expect(repo.lastRevokeParams?.now).toBe(fixedNow);
+    // The one-time secret and its hash never appear in what the service
+    // hands back or forwards.
+    expect(JSON.stringify(revoked)).not.toContain('rawToken');
+    expect(JSON.stringify(revoked)).not.toContain('tokenHash');
+  });
+
+  it('TC12/TC13 (unit): list and revoke map every failure outcome to its spec status and code', async () => {
+    const { pat } = buildConfirmations();
+    const clock: Clock = new FakeClock(fixedNow);
+    const repo = new StubAgentPatsRepository();
+    const service = new AgentPatsService(repo, pat, clock);
+
+    const listCases: readonly (readonly [
+      ListOwnedAgentPatsOutcome,
+      HttpStatus,
+      ApiErrorCode,
+    ])[] = [
+      [{ kind: 'owner_inactive' }, HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED'],
+      [{ kind: 'owner_is_bot' }, HttpStatus.FORBIDDEN, 'FORBIDDEN'],
+      [{ kind: 'agent_not_found' }, HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND'],
+    ];
+    for (const [result, status, code] of listCases) {
+      repo.listResult = result;
+      await expectApiError(
+        service.listOwnedAgentPats({ actorId: 'owner-1', agentId: 'a' }),
+        status,
+        code,
+      );
+    }
+
+    const revokeCases: readonly (readonly [
+      RevokeOwnedAgentPatOutcome,
+      HttpStatus,
+      ApiErrorCode,
+    ])[] = [
+      [{ kind: 'owner_inactive' }, HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED'],
+      [{ kind: 'owner_is_bot' }, HttpStatus.FORBIDDEN, 'FORBIDDEN'],
+      [{ kind: 'agent_not_found' }, HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND'],
+      [{ kind: 'pat_not_found' }, HttpStatus.NOT_FOUND, 'PAT_NOT_FOUND'],
+    ];
+    for (const [result, status, code] of revokeCases) {
+      repo.revokeResult = result;
+      await expectApiError(
+        service.revokeOwnedAgentPat({
+          actorId: 'owner-1',
+          agentId: '22222222-2222-4222-8222-222222222222',
+          tokenId: '33333333-3333-4333-8333-333333333333',
+          requestId: 'req-revoke-2',
+        }),
+        status,
+        code,
+      );
+    }
+
+    // The PAT_NOT_FOUND message is the PAT catalog sentence.
+    repo.revokeResult = { kind: 'pat_not_found' };
+    try {
+      await service.revokeOwnedAgentPat({
+        actorId: 'owner-1',
+        agentId: '22222222-2222-4222-8222-222222222222',
+        tokenId: '33333333-3333-4333-8333-333333333333',
+        requestId: 'req-revoke-3',
+      });
+      expect.unreachable('Expected PAT_NOT_FOUND');
+    } catch (err) {
+      const apiErr = err as ApiException;
+      expect(apiErr.messageRef.key).toBe('agentPat:errors.patNotFound');
+    }
   });
 });
 

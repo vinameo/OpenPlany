@@ -1232,6 +1232,7 @@ export const vi: TranslatedCatalog = {
       "AI Agent này đã có {{max}} khoá kết nối đang hoạt động. Bạn hãy thu hồi một khoá trước.",
     "errors.agentInactive":
       "AI Agent này đang tắt. Hãy bật lại trước khi tạo khoá kết nối.",
+    "errors.tokenIdInvalid": "Hãy nhập ID khoá kết nối hợp lệ",
     "errors.patNotFound": "Không tìm thấy khoá kết nối.",
     "errors.prefixQueryTooShort":
       "Hãy nhập ít nhất {{min}} ký tự của khoá op_pat_ bị lộ.",

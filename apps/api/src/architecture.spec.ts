@@ -28,6 +28,7 @@ import {
   AdminUsersWriteRateLimitGuard,
 } from './admin/adminUsersRateLimitGuards.js';
 import { AdminAiAgentsController } from './admin/aiAgents/adminAiAgents.controller.js';
+import { AdminAiAgentTokensController } from './admin/aiAgents/adminAiAgentTokens.controller.js';
 import { MyAiAgentsWriteRateLimitGuard } from './aiAgents/myAiAgentsWriteRateLimitGuard.js';
 import { PatIssueRateLimitGuard } from './aiAgents/patIssueRateLimitGuard.js';
 
@@ -329,8 +330,13 @@ describe('Architecture', () => {
       Reflect.getMetadata(GUARDS_METADATA, AdminAiAgentsController) ?? [];
     expect(classGuards).toEqual([]);
 
-    const adminAgentRoutes = routes.filter((r) =>
-      r.path.startsWith('/admin/ai-agents'),
+    // The /admin/ai-agents/tokens incident routes (TC16) are a separate
+    // surface with their own guard test — keep this check on the agent
+    // directory itself.
+    const adminAgentRoutes = routes.filter(
+      (r) =>
+        r.path === '/admin/ai-agents' ||
+        r.path.startsWith('/admin/ai-agents/:'),
     );
     expect(adminAgentRoutes.length).toBe(2);
 
@@ -407,16 +413,70 @@ describe('Architecture', () => {
       r.path.startsWith('/users/me/ai-agents/:agentId/tokens'),
     );
     expect(patRoutes.map((r) => r.key)).toEqual([
+      'GET /users/me/ai-agents/:agentId/tokens',
       'POST /users/me/ai-agents/:agentId/tokens',
+      'POST /users/me/ai-agents/:agentId/tokens/:tokenId/revoke',
     ]);
 
-    const mintRoute = patRoutes[0];
+    const mintRoute = patRoutes.find(
+      (r) => r.key === 'POST /users/me/ai-agents/:agentId/tokens',
+    );
     expect(mintRoute?.guards).toEqual([SessionGuard, PatIssueRateLimitGuard]);
 
-    // No PAT route exists under /admin/*: admins revoke, they never mint.
-    const adminPatRoutes = routes.filter(
-      (r) => r.path.startsWith('/admin/') && r.path.includes('/tokens'),
+    // Listing is a plain owner read (T03) and revocation is passwordless
+    // behind the shared my-agents write limiter.
+    const listRoute = patRoutes.find(
+      (r) => r.key === 'GET /users/me/ai-agents/:agentId/tokens',
     );
-    expect(adminPatRoutes).toEqual([]);
+    const revokeRoute = patRoutes.find(
+      (r) =>
+        r.key === 'POST /users/me/ai-agents/:agentId/tokens/:tokenId/revoke',
+    );
+    expect(listRoute?.guards).toEqual([SessionGuard]);
+    expect(revokeRoute?.guards).toEqual([
+      SessionGuard,
+      MyAiAgentsWriteRateLimitGuard,
+    ]);
+  });
+
+  it('TC16: AdminAiAgentTokensController has no class-level guards, enforces the exact 3-guard admin chain, and forbids PAT minting under /admin/*', () => {
+    const classGuards =
+      Reflect.getMetadata(GUARDS_METADATA, AdminAiAgentTokensController) ?? [];
+    expect(classGuards).toEqual([]);
+
+    const adminPatRoutes = routes.filter((r) =>
+      r.path.startsWith('/admin/ai-agents/tokens'),
+    );
+    expect(adminPatRoutes.length).toBe(2);
+
+    // Exact guard chain per route: the read limiter belongs to the search
+    // route and the write limiter to the emergency revoke — swapping them
+    // must fail.
+    const searchRoute = adminPatRoutes.find(
+      (r) => r.key === 'GET /admin/ai-agents/tokens',
+    );
+    const revokeRoute = adminPatRoutes.find(
+      (r) => r.key === 'POST /admin/ai-agents/tokens/:tokenId/revoke',
+    );
+    expect(searchRoute?.guards).toEqual([
+      SessionGuard,
+      AdminUsersReadRateLimitGuard,
+      InstanceAdminGuard,
+    ]);
+    expect(revokeRoute?.guards).toEqual([
+      SessionGuard,
+      AdminUsersWriteRateLimitGuard,
+      InstanceAdminGuard,
+    ]);
+
+    // Admins revoke, they never mint: no POST route creates a PAT under
+    // /admin/* — the only token POST ends in /revoke, never /tokens.
+    const adminTokenCreationRoutes = routes.filter(
+      (r) =>
+        r.key.startsWith('POST ') &&
+        r.path.startsWith('/admin/') &&
+        r.path.endsWith('/tokens'),
+    );
+    expect(adminTokenCreationRoutes).toEqual([]);
   });
 });

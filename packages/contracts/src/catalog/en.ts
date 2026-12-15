@@ -1298,6 +1298,7 @@ export const en = {
       "This AI agent already has {{max}} active connection keys. Revoke one first.",
     "errors.agentInactive":
       "This AI agent is inactive. Activate it before creating connection keys.",
+    "errors.tokenIdInvalid": "Enter a valid connection key ID",
     "errors.patNotFound": "Connection key not found.",
     "errors.prefixQueryTooShort":
       "Enter at least {{min}} characters of the leaked op_pat_ key.",

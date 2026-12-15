@@ -2,6 +2,8 @@ import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   PAT_MAX_ACTIVE_PER_AGENT,
   type AgentPatCreatedResponse,
+  type AgentPatItemResponse,
+  type AgentPatListResponse,
 } from '@repo/contracts';
 import { Clock } from '../auth/clock.js';
 import { PasswordConfirmation } from '../auth/passwordConfirmation.js';
@@ -114,6 +116,82 @@ export class AgentPatsService {
           expiresAt: result.pat.expiresAt.toISOString(),
           createdAt: result.pat.createdAt.toISOString(),
         };
+    }
+  }
+
+  /**
+   * `GET /users/me/ai-agents/:agentId/tokens`: metadata only — `rawToken`
+   * and `tokenHash` never leave the repository (Q1).
+   */
+  async listOwnedAgentPats(params: {
+    actorId: string;
+    agentId: string;
+  }): Promise<AgentPatListResponse> {
+    const result = await this.repository.listOwnedAgentPats({
+      ownerUserId: params.actorId,
+      agentId: params.agentId,
+      now: this.clock.now(),
+    });
+
+    switch (result.kind) {
+      case 'owner_inactive':
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+          key: 'errors:http.unauthenticated',
+        });
+      case 'owner_is_bot':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'aiAgent:errors.botCannotManageAgents',
+        });
+      case 'agent_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+          key: 'aiAgent:errors.notFound',
+        });
+      case 'ok':
+        return { items: result.items };
+    }
+  }
+
+  /**
+   * `POST /users/me/ai-agents/:agentId/tokens/:tokenId/revoke`: one click,
+   * no `currentPassword` (design.md §3) — the first call stamps the row and
+   * repeated calls answer `200 OK` again (idempotent). Logs carry only
+   * actorId, agentId, patId, and tokenPrefix (S7).
+   */
+  async revokeOwnedAgentPat(params: {
+    actorId: string;
+    agentId: string;
+    tokenId: string;
+    requestId: string;
+  }): Promise<AgentPatItemResponse> {
+    const result = await this.repository.revokeOwnedAgentPat({
+      ownerUserId: params.actorId,
+      agentId: params.agentId,
+      tokenId: params.tokenId,
+      now: this.clock.now(),
+    });
+
+    switch (result.kind) {
+      case 'owner_inactive':
+        throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
+          key: 'errors:http.unauthenticated',
+        });
+      case 'owner_is_bot':
+        throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
+          key: 'aiAgent:errors.botCannotManageAgents',
+        });
+      case 'agent_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'AGENT_NOT_FOUND', {
+          key: 'aiAgent:errors.notFound',
+        });
+      case 'pat_not_found':
+        throw new ApiException(HttpStatus.NOT_FOUND, 'PAT_NOT_FOUND', {
+          key: 'agentPat:errors.patNotFound',
+        });
+      case 'ok':
+        this.logger.log(
+          `ai_agents.pat_revoked actorId=${params.actorId} agentId=${params.agentId} patId=${result.pat.id} tokenPrefix=${result.pat.tokenPrefix} requestId=${params.requestId}`,
+        );
+        return result.pat;
     }
   }
 }

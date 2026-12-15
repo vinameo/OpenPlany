@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PAT_RAW_LENGTH, PAT_RAW_PATTERN } from '@repo/contracts';
 import { createE2eApp, type E2eApp } from './createE2eApp.js';
@@ -11,7 +11,7 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-describe('Agent PAT minting API (/api/users/me/ai-agents/:agentId/tokens, TC06â€“TC10)', () => {
+describe('Agent PAT minting API (/api/users/me/ai-agents/:agentId/tokens, TC06â€“TC13)', () => {
   let e2e: E2eApp;
 
   beforeAll(async () => {
@@ -50,11 +50,14 @@ describe('Agent PAT minting API (/api/users/me/ai-agents/:agentId/tokens, TC06â€
     expiresAt: Date;
     createdAt?: Date;
     revokedAt?: Date;
-  }): Promise<void> {
-    await e2e.dataSource.query(
+    lastUsedAt?: Date | null;
+    lastUsedIp?: string | null;
+  }): Promise<string> {
+    const rows = await e2e.dataSource.query<{ id: string }[]>(
       `INSERT INTO personal_access_tokens
-         (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at, revoked_at, revoked_by_id, revoke_reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at, revoked_at, revoked_by_id, revoke_reason, last_used_at, last_used_ip)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING id`,
       [
         params.agentId,
         params.ownerId,
@@ -66,8 +69,11 @@ describe('Agent PAT minting API (/api/users/me/ai-agents/:agentId/tokens, TC06â€
         params.revokedAt ?? null,
         params.revokedAt ? params.ownerId : null,
         params.revokedAt ? 'owner_revoked' : null,
+        params.lastUsedAt ?? null,
+        params.lastUsedIp ?? null,
       ],
     );
+    return rows[0]!.id;
   }
 
   function mint(agentId: string, cookie: string, name = 'MacBook M3') {
@@ -302,5 +308,228 @@ describe('Agent PAT minting API (/api/users/me/ai-agents/:agentId/tokens, TC06â€
       [agentId],
     );
     expect(activeCount[0]!.count).toBe(2);
+  });
+
+  it('TC12: owner revokes a PAT in one click without a password prompt, idempotently, freeing a rotation slot', async () => {
+    const ownerId = await createUser(e2e, 'pat-revoke@openplany.dev');
+    const cookie = await signInCookie(e2e, 'pat-revoke@openplany.dev');
+    const agentId = await createOwnedAgent(cookie, 'pat.revoke-1');
+
+    // Employee B's agent holds T3 â€” it must stay untouched (PS8).
+    const ownerBId = await createUser(e2e, 'pat-b2@openplany.dev');
+    const cookieB = await signInCookie(e2e, 'pat-b2@openplany.dev');
+    const agentBId = await createOwnedAgent(cookieB, 'pat.b2-1');
+
+    const t1 = await seedPatRow({
+      agentId,
+      ownerId,
+      name: 'T1 MacBook',
+      tokenPrefix: 'op_pat_t1000001',
+      expiresAt: new Date(Date.now() + 30 * DAY_MS),
+      lastUsedAt: new Date(Date.now() - DAY_MS),
+      lastUsedIp: '198.51.100.23',
+    });
+    const t2 = await seedPatRow({
+      agentId,
+      ownerId,
+      name: 'T2 Server',
+      tokenPrefix: 'op_pat_t2000001',
+      expiresAt: new Date(Date.now() + 30 * DAY_MS),
+    });
+    const t3 = await seedPatRow({
+      agentId: agentBId,
+      ownerId: ownerBId,
+      name: 'T3 Foreign',
+      tokenPrefix: 'op_pat_t3000001',
+      expiresAt: new Date(Date.now() + 30 * DAY_MS),
+    });
+
+    // The agent list reports both active keys (T03 activeTokenCount).
+    const listBefore = await http()
+      .get('/api/users/me/ai-agents')
+      .set('Cookie', cookie)
+      .expect(200);
+    const mine = (
+      listBefore.body.items as { id: string; activeTokenCount: number }[]
+    ).find((i) => i.id === agentId);
+    expect(mine?.activeTokenCount).toBe(2);
+
+    // First revoke: empty JSON body, no currentPassword anywhere.
+    const first = await http()
+      .post(`/api/users/me/ai-agents/${agentId}/tokens/${t1}/revoke`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({})
+      .expect(200);
+    expect(first.body.revokedAt).toBeTypeOf('string');
+    expect(first.body.revokeReason).toBe('owner_revoked');
+    expect(first.body.id).toBe(t1);
+
+    // Repeating the same call stays 200 OK with the original attribution.
+    const second = await http()
+      .post(`/api/users/me/ai-agents/${agentId}/tokens/${t1}/revoke`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({})
+      .expect(200);
+    expect(second.body.revokeReason).toBe('owner_revoked');
+    expect(second.body.revokedAt).toBe(first.body.revokedAt);
+
+    // The listing keeps the revoked row for audit, exposes lastUsedIp, and
+    // never carries rawToken or tokenHash (Q1).
+    const tokens = await http()
+      .get(`/api/users/me/ai-agents/${agentId}/tokens`)
+      .set('Cookie', cookie)
+      .expect(200);
+    const revokedRow = (tokens.body.items as Record<string, unknown>[]).find(
+      (i) => i.id === t1,
+    );
+    expect(revokedRow?.revokedAt).toBe(first.body.revokedAt);
+    expect(revokedRow?.revokeReason).toBe('owner_revoked');
+    expect(revokedRow?.lastUsedIp).toBe('198.51.100.23');
+    expect(Object.keys(revokedRow!).sort()).toEqual([
+      'createdAt',
+      'expiresAt',
+      'id',
+      'lastUsedAt',
+      'lastUsedIp',
+      'name',
+      'revokeReason',
+      'revokedAt',
+      'tokenPrefix',
+    ]);
+    expect(JSON.stringify(tokens.body)).not.toContain('rawToken');
+    expect(JSON.stringify(tokens.body)).not.toContain('tokenHash');
+
+    // T2 stays active and Employee B's T3 stays untouched (PS8).
+    const rows = await e2e.dataSource.query<
+      { id: string; revoked_at: Date | null; revoke_reason: string | null }[]
+    >(
+      `SELECT id, revoked_at, revoke_reason FROM personal_access_tokens
+       WHERE id IN ($1, $2, $3)`,
+      [t1, t2, t3],
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(t1)?.revoked_at).not.toBeNull();
+    expect(byId.get(t1)?.revoke_reason).toBe('owner_revoked');
+    expect(byId.get(t2)?.revoked_at).toBeNull();
+    expect(byId.get(t3)?.revoked_at).toBeNull();
+
+    // The freed slot shows on the agent list, so a replacement mints 201.
+    const listAfter = await http()
+      .get('/api/users/me/ai-agents')
+      .set('Cookie', cookie)
+      .expect(200);
+    const mineAfter = (
+      listAfter.body.items as { id: string; activeTokenCount: number }[]
+    ).find((i) => i.id === agentId);
+    expect(mineAfter?.activeTokenCount).toBe(1);
+    await mint(agentId, cookie, 'Replacement key').expect(201);
+
+    // An unknown tokenId under the owned agent is PAT_NOT_FOUND, not 5xx.
+    const unknown = await http()
+      .post(`/api/users/me/ai-agents/${agentId}/tokens/${randomUUID()}/revoke`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({})
+      .expect(404);
+    expect(unknown.body.code).toBe('PAT_NOT_FOUND');
+  });
+
+  it('TC13: a foreign employee can neither list nor revoke the agent tokens of another owner (404 AGENT_NOT_FOUND)', async () => {
+    const ownerAId = await createUser(e2e, 'pat-a3@openplany.dev');
+    const cookieA = await signInCookie(e2e, 'pat-a3@openplany.dev');
+    const agentAId = await createOwnedAgent(cookieA, 'pat.a3-1');
+    const tokenAId = await seedPatRow({
+      agentId: agentAId,
+      ownerId: ownerAId,
+      name: 'A secret key',
+      tokenPrefix: 'op_pat_a3000001',
+      expiresAt: new Date(Date.now() + 30 * DAY_MS),
+    });
+
+    await createUser(e2e, 'pat-b3@openplany.dev');
+    const cookieB = await signInCookie(e2e, 'pat-b3@openplany.dev');
+
+    const listRes = await http()
+      .get(`/api/users/me/ai-agents/${agentAId}/tokens`)
+      .set('Cookie', cookieB)
+      .expect(404);
+    expect(listRes.body.code).toBe('AGENT_NOT_FOUND');
+
+    const revokeRes = await http()
+      .post(`/api/users/me/ai-agents/${agentAId}/tokens/${tokenAId}/revoke`)
+      .set('Cookie', cookieB)
+      .set('Origin', ORIGIN)
+      .send({})
+      .expect(404);
+    expect(revokeRes.body.code).toBe('AGENT_NOT_FOUND');
+
+    // Employee A's token remains unrevoked.
+    const rows = await e2e.dataSource.query<{ revoked_at: Date | null }[]>(
+      `SELECT revoked_at FROM personal_access_tokens WHERE id = $1`,
+      [tokenAId],
+    );
+    expect(rows[0]!.revoked_at).toBeNull();
+  });
+
+  it('TC12 (design.md Clarifications): the owner may still list and revoke the keys of an admin-held agent', async () => {
+    const ownerId = await createUser(e2e, 'pat-held@openplany.dev');
+    const cookie = await signInCookie(e2e, 'pat-held@openplany.dev');
+    const agentId = await createOwnedAgent(cookie, 'pat.held-1');
+    const tokenId = await seedPatRow({
+      agentId,
+      ownerId,
+      name: 'Held agent key',
+      tokenPrefix: 'op_pat_h1000001',
+      expiresAt: new Date(Date.now() + 30 * DAY_MS),
+      lastUsedAt: new Date(Date.now() - DAY_MS),
+      lastUsedIp: '192.0.2.44',
+    });
+
+    // The Instance admin holds the agent (is_active = false); the hold
+    // pauses the identity without cascading any revocation (from 0005).
+    await createUser(e2e, 'pat-hold-admin@openplany.dev', {
+      is_superuser: true,
+    });
+    const adminCookie = await signInCookie(e2e, 'pat-hold-admin@openplany.dev');
+    await http()
+      .patch(`/api/admin/ai-agents/${agentId}/status`)
+      .set('Cookie', adminCookie)
+      .set('Origin', ORIGIN)
+      .send({ isActive: false })
+      .expect(200);
+
+    // Minting is refused (422 AGENT_INACTIVE) â€” the hold implies inactive.
+    const refused = await mint(agentId, cookie).expect(422);
+    expect(refused.body.code).toBe('AGENT_INACTIVE');
+
+    // ...but the owner may still list (lastUsedIp included) and revoke.
+    const tokens = await http()
+      .get(`/api/users/me/ai-agents/${agentId}/tokens`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(tokens.body.items).toHaveLength(1);
+    expect(tokens.body.items[0].id).toBe(tokenId);
+    expect(tokens.body.items[0].lastUsedIp).toBe('192.0.2.44');
+    expect(tokens.body.items[0].revokedAt).toBeNull();
+
+    await http()
+      .post(`/api/users/me/ai-agents/${agentId}/tokens/${tokenId}/revoke`)
+      .set('Cookie', cookie)
+      .set('Origin', ORIGIN)
+      .send({})
+      .expect(200);
+
+    // The hold itself never stamped a revocation â€” only the owner's
+    // 1-click revoke did, with the owner attribution.
+    const rows = await e2e.dataSource.query<
+      { revoked_at: Date | null; revoke_reason: string | null }[]
+    >(
+      `SELECT revoked_at, revoke_reason FROM personal_access_tokens WHERE id = $1`,
+      [tokenId],
+    );
+    expect(rows[0]!.revoked_at).not.toBeNull();
+    expect(rows[0]!.revoke_reason).toBe('owner_revoked');
   });
 });

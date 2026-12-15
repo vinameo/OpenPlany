@@ -41,12 +41,17 @@ import { RolePermissionHistory } from '../roles/entities/rolePermissionHistory.e
 import { UserCreateRateLimitGuard } from './userCreateRateLimitGuard.js';
 import { RolesModule } from '../roles/roles.module.js';
 import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity.js';
+import { PersonalAccessToken } from '../aiAgents/entities/personalAccessToken.entity.js';
 import { Project } from '../projects/entities/project.entity.js';
 import { Workspace } from '../workspaces/entities/workspace.entity.js';
 import { AdminAiAgentsController } from './aiAgents/adminAiAgents.controller.js';
 import { AdminAiAgentsService } from './aiAgents/adminAiAgents.service.js';
 import { AdminAiAgentsRepository } from './aiAgents/repositories/adminAiAgents.repository.js';
 import { TypeOrmAdminAiAgentsRepository } from './aiAgents/repositories/typeOrmAdminAiAgents.repository.js';
+import { AdminAiAgentTokensController } from './aiAgents/adminAiAgentTokens.controller.js';
+import { AdminAiAgentPatsService } from './aiAgents/adminAiAgentPats.service.js';
+import { AdminAiAgentPatsRepository } from './aiAgents/repositories/adminAiAgentPats.repository.js';
+import { TypeOrmAdminAiAgentPatsRepository } from './aiAgents/repositories/typeOrmAdminAiAgentPats.repository.js';
 
 @Module({
   imports: [
@@ -60,6 +65,7 @@ import { TypeOrmAdminAiAgentsRepository } from './aiAgents/repositories/typeOrmA
       RolePermission,
       RolePermissionHistory,
       AgentProjectScope,
+      PersonalAccessToken,
       Project,
       Workspace,
     ]),
@@ -68,10 +74,12 @@ import { TypeOrmAdminAiAgentsRepository } from './aiAgents/repositories/typeOrmA
     AdminUsersController,
     AdminRolesController,
     AdminAiAgentsController,
+    AdminAiAgentTokensController,
   ],
   providers: [
     AdminUsersService,
     AdminAiAgentsService,
+    AdminAiAgentPatsService,
     passwordConfirmationProvider(
       ADMIN_REAUTH_CONFIRMATION,
       ADMIN_REAUTH_CONFIRMATION_OPTIONS,
@@ -108,6 +116,10 @@ import { TypeOrmAdminAiAgentsRepository } from './aiAgents/repositories/typeOrmA
       useClass: TypeOrmAdminAiAgentsRepository,
     },
     {
+      provide: AdminAiAgentPatsRepository,
+      useClass: TypeOrmAdminAiAgentPatsRepository,
+    },
+    {
       provide: RolePermissionsRepository,
       useClass: TypeOrmRolePermissionsRepository,
     },
@@ -122,6 +134,7 @@ export class AdminModule implements NestModule {
         AdminUsersController,
         AdminRolesController,
         AdminAiAgentsController,
+        AdminAiAgentTokensController,
       );
   }
 }

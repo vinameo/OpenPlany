@@ -43,7 +43,10 @@ class StubAiAgentsRepository extends AiAgentsRepository {
     now: Date;
   };
 
-  async listOwnedAgents(): Promise<ListOwnedAiAgentsOutcome> {
+  async listOwnedAgents(
+    _ownerUserId: string,
+    _now: Date,
+  ): Promise<ListOwnedAiAgentsOutcome> {
     return this.listResult;
   }
 
@@ -100,6 +103,7 @@ describe('AiAgentsService & CreateAiAgentDto handle boundaries', () => {
     isActive: true,
     deactivatedByAdmin: false,
     enabledProjectCount: 0,
+    activeTokenCount: 0,
     createdAt: fixedNow.toISOString(),
     updatedAt: fixedNow.toISOString(),
   };

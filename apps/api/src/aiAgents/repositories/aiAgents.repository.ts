@@ -79,6 +79,7 @@ export type SetProjectAiAgentBlockedOutcome =
 export abstract class AiAgentsRepository {
   abstract listOwnedAgents(
     ownerUserId: string,
+    now: Date,
   ): Promise<ListOwnedAiAgentsOutcome>;
 
   abstract createOwnedAgent(params: {

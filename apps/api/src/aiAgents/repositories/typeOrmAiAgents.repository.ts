@@ -28,6 +28,7 @@ import {
 import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.js';
 import { Workspace } from '../../workspaces/entities/workspace.entity.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
+import { countActiveAgentPats } from '../countActiveAgentPats.js';
 import { countEnabledProjectsForAgents } from '../countEnabledAgentProjects.js';
 import { AgentProjectScope } from '../entities/agentProjectScope.entity.js';
 import {
@@ -49,6 +50,7 @@ const OWNER_WORKSPACE_LIST_MAX = 200;
 function toMyAiAgentResponse(
   row: User,
   enabledProjectCount: number,
+  activeTokenCount: number,
 ): MyAiAgentResponse {
   return {
     id: row.id,
@@ -57,6 +59,7 @@ function toMyAiAgentResponse(
     isActive: row.isActive,
     deactivatedByAdmin: row.adminDeactivatedAt !== null,
     enabledProjectCount,
+    activeTokenCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -166,6 +169,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
 
   async listOwnedAgents(
     ownerUserId: string,
+    now: Date,
   ): Promise<ListOwnedAiAgentsOutcome> {
     const owner = await this.dataSource.manager.findOne(User, {
       where: { id: ownerUserId },
@@ -195,10 +199,19 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
       },
     );
 
+    const activePats = await countActiveAgentPats(this.dataSource.manager, {
+      agentIds: agents.map((a) => a.id),
+      now,
+    });
+
     return {
       kind: 'ok',
       items: agents.map((agent) =>
-        toMyAiAgentResponse(agent, counts.get(agent.id) ?? 0),
+        toMyAiAgentResponse(
+          agent,
+          counts.get(agent.id) ?? 0,
+          activePats.get(agent.id) ?? 0,
+        ),
       ),
     };
   }
@@ -283,9 +296,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           });
 
           const saved = await manager.save(User, entity);
+          // A freshly created agent holds zero active keys (T03).
           return {
             kind: 'created',
-            agent: toMyAiAgentResponse(saved, 0),
+            agent: toMyAiAgentResponse(saved, 0, 0),
           };
         },
         {
@@ -370,9 +384,18 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           agentIds: [agent.id],
         });
 
+        const activePats = await countActiveAgentPats(manager, {
+          agentIds: [agent.id],
+          now: params.now,
+        });
+
         return {
           kind: 'updated',
-          agent: toMyAiAgentResponse(agent, counts.get(agent.id) ?? 0),
+          agent: toMyAiAgentResponse(
+            agent,
+            counts.get(agent.id) ?? 0,
+            activePats.get(agent.id) ?? 0,
+          ),
         };
       },
       {

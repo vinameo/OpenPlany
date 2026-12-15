@@ -63,6 +63,8 @@ export const API_ERROR_CODES = [
   'AGENT_DEACTIVATED_BY_ADMIN',
   'AGENT_INACTIVE',
   'PAT_ACTIVE_LIMIT_REACHED',
+  'PAT_NOT_FOUND',
+  'PAT_PREFIX_QUERY_TOO_SHORT',
   'INTERNAL_ERROR',
 ] as const;
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

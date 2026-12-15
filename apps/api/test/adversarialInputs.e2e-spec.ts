@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import request from 'supertest';
 import {
   DEFAULT_PROJECT_COVER,
@@ -1304,5 +1305,110 @@ describe('Adversarial inputs (e2e)', () => {
         .set('Origin', ORIGIN)
         .send(body as object);
     });
+  });
+
+  it('TC16: POST /users/me/ai-agents/:agentId/tokens/:tokenId/revoke', async () => {
+    // Each rotated user owns its own agent and key, so every case reaches
+    // the revoke path, never a foreign-agent 404.
+    const cookieFor = rotatingCookie(async () => {
+      const owner = await newUser();
+      const created = await http()
+        .post('/api/users/me/ai-agents')
+        .set('Cookie', owner.cookie)
+        .set('Origin', ORIGIN)
+        .send({
+          handle: `patrev-${userSeq}.coder-1`,
+          displayName: 'Pat Revoke Adv Agent',
+        })
+        .expect(201);
+      const agentId = created.body.id as string;
+      const tokenId = crypto.randomUUID();
+      await e2e.dataSource.query(
+        `INSERT INTO personal_access_tokens
+           (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+         VALUES ($1, $2, 'Adv key', $3, $4, now() + interval '30 days', now())`,
+        [
+          agentId,
+          owner.id,
+          'op_pat_advkey01',
+          createHash('sha256').update(tokenId).digest('hex'),
+        ],
+      );
+      return { cookie: `${owner.cookie}::${agentId}::${tokenId}` };
+    });
+
+    await expectNoServerErrors(adversarialBodies({}), async (body, i) => {
+      const [cookie, agentId, tokenId] = (await cookieFor(i)).split('::');
+      return http()
+        .post(`/api/users/me/ai-agents/${agentId}/tokens/${tokenId}/revoke`)
+        .set('Cookie', cookie!)
+        .set('Origin', ORIGIN)
+        .send(body as object);
+    });
+  });
+
+  it('TC16: POST /admin/ai-agents/tokens/:tokenId/revoke', async () => {
+    const sponsor = await newUser();
+    const createdAgent = await http()
+      .post('/api/users/me/ai-agents')
+      .set('Cookie', sponsor.cookie)
+      .set('Origin', ORIGIN)
+      .send({
+        handle: 'patadminadv.coder-1',
+        displayName: 'Pat Admin Adv Agent',
+      })
+      .expect(201);
+    const tokenId = crypto.randomUUID();
+    await e2e.dataSource.query(
+      `INSERT INTO personal_access_tokens
+         (agent_user_id, owner_user_id, name, token_prefix, token_hash, expires_at, created_at)
+       VALUES ($1, $2, 'Admin adv key', $3, $4, now() + interval '30 days', now())`,
+      [
+        createdAgent.body.id as string,
+        sponsor.id,
+        'op_pat_admin001',
+        createHash('sha256').update(tokenId).digest('hex'),
+      ],
+    );
+
+    // Rotating instance admins: each stays far below the admin write limit.
+    const cookieFor = rotatingCookie(() => newUser({ instanceAdmin: true }));
+    await expectNoServerErrors(adversarialBodies({}), async (body, i) =>
+      http()
+        .post(`/api/admin/ai-agents/tokens/${tokenId}/revoke`)
+        .set('Cookie', await cookieFor(i))
+        .set('Origin', ORIGIN)
+        .send(body as object),
+    );
+  });
+
+  it('TC16: GET /admin/ai-agents/tokens adversarial prefix queries never 5xx (TC15)', async () => {
+    const admin = await newUser({ instanceAdmin: true });
+    const badQueries = [
+      'prefix=',
+      'prefix=op_pat_',
+      'prefix=op_pat_12',
+      'prefix=op_pat_123456789',
+      'prefix=op_pat_7%25',
+      "prefix=op_pat_'--",
+      'prefix=op_pat_7f&prefix=op_pat_7f',
+      'prefix[]=op_pat_7f_x',
+      'unknown=value',
+    ];
+    for (const q of badQueries) {
+      const res = await http()
+        .get(`/api/admin/ai-agents/tokens?${q}`)
+        .set('Cookie', admin.cookie)
+        .set('Origin', ORIGIN);
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+    }
+
+    // No prefix at all → 400, never a 5xx.
+    const missing = await http()
+      .get('/api/admin/ai-agents/tokens')
+      .set('Cookie', admin.cookie)
+      .set('Origin', ORIGIN);
+    expect(missing.status).toBe(400);
   });
 });
