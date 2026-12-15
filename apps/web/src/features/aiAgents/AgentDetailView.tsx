@@ -17,6 +17,7 @@ import {
   type MyAiAgentResponse,
 } from "@repo/contracts";
 import { ArrowLeftIcon, BotIcon } from "../workspaces/icons";
+import { AgentConnectionKeysPanel } from "./AgentConnectionKeysPanel";
 import { AgentProjectScopesPanel } from "./AgentProjectScopesPanel";
 import {
   aiAgentDisplayNameError,
@@ -252,14 +253,7 @@ export function AgentDetailView({ agent }: AgentDetailViewProps) {
 
       <div className={classes.detailGrid}>
         <Paper withBorder p="lg" radius="md" data-slot="agent-connection-keys">
-          <Stack gap="sm">
-            <Title order={3} size="h4">
-              {t("aiAgent:personal.keysTitle")}
-            </Title>
-            <Text size="sm" c="dimmed">
-              {t("aiAgent:personal.keysPlaceholder")}
-            </Text>
-          </Stack>
+          <AgentConnectionKeysPanel agent={agent} />
         </Paper>
 
         <AgentProjectScopesPanel key={agent.id} agent={agent} />

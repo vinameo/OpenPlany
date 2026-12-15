@@ -1,0 +1,24 @@
+.card {
+  border-color: var(--mantine-color-red-4);
+}
+
+[data-mantine-color-scheme="dark"] .card {
+  border-color: var(--mantine-color-red-6);
+}
+
+.matchRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-md);
+  flex-wrap: wrap;
+}
+
+.sponsorCell {
+  margin-top: 2px;
+}
+
+.tokenPrefix {
+  font-family: var(--mantine-font-family-monospace);
+  word-break: break-all;
+}

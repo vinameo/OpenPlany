@@ -3,6 +3,17 @@ import { Raw, type FindOperator } from 'typeorm';
 let parameterSeq = 0;
 
 /**
+ * Escapes SQL `LIKE` wildcards (`%`, `_`) and the backslash escape character
+ * so a user-typed prefix matches literally. PostgreSQL's `LIKE` defaults to
+ * backslash escaping, so `Like(escapeLikeWildcards(prefix) + '%')` keeps a
+ * prefix such as `op_pat_7f_` from expanding its underscores into
+ * single-character wildcards (A3).
+ */
+export function escapeLikeWildcards(value: string): string {
+  return value.replace(/[%_\\]/g, '\\$&');
+}
+
+/**
  * `lower(<column>) = value` as a find operator: TypeORM fills in the column
  * from entity metadata, so callers never spell a column name. `value` must
  * already be lower-cased; matches `lower(...)` expression indexes such as

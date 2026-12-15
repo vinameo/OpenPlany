@@ -79,6 +79,8 @@ function OwnedAgentCard({ agent, onOpen }: OwnedAgentCardProps) {
           {t("aiAgent:personal.enabledProjects", {
             count: agent.enabledProjectCount,
           })}
+          {" · "}
+          {t("agentPat:card.keyCount", { count: agent.activeTokenCount })}
         </Text>
       </UnstyledButton>
     </Paper>
@@ -121,6 +123,10 @@ export function PersonalAiAgentsPage() {
   const maxQuota = agentsQuery.data?.maxQuota ?? MAX_AI_AGENTS_PER_OWNER;
   const activeCount = items.filter((agent) => agent.isActive).length;
   const quotaReached = items.length >= maxQuota;
+  const activeKeyCount = items.reduce(
+    (sum, agent) => sum + agent.activeTokenCount,
+    0,
+  );
 
   const selectedAgent = agentId
     ? (items.find((agent) => agent.id === agentId) ?? null)
@@ -211,8 +217,8 @@ export function PersonalAiAgentsPage() {
             <Text size="xs" c="dimmed">
               {t("aiAgent:overview.connectionKeys")}
             </Text>
-            <Text size="sm" c="dimmed" mt={4}>
-              {t("aiAgent:overview.connectionKeysPlaceholder")}
+            <Text fw={600} mt={4} className={classes.tabularNums}>
+              {t("agentPat:overview.activeKeys", { count: activeKeyCount })}
             </Text>
           </Paper>
           <Paper withBorder p="md" radius="md">

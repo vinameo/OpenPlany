@@ -23,3 +23,15 @@ export const PROJECT_AI_AGENT_WRITE_LIMIT: WriteLimit = {
   logEvent: 'project.ai_agents.write.rate_limited',
   logOncePerWindow: true,
 };
+
+/** PAT minting requests per user (PatIssueRateLimitGuard bucket of its own). */
+export const PAT_ISSUE_WRITE_LIMITER = Symbol('PAT_ISSUE_WRITE_LIMITER');
+export const PAT_ISSUE_WRITE_LIMIT = {
+  limit: 30,
+  windowMs: 60_000,
+} as const;
+
+/** Step-up Re-authentication used only by PAT minting (isolated, A2). */
+export const PAT_ISSUE_REAUTH_CONFIRMATION = Symbol(
+  'PAT_ISSUE_REAUTH_CONFIRMATION',
+);

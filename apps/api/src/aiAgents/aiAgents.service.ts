@@ -40,7 +40,10 @@ export class AiAgentsService {
   ) {}
 
   async listMine(actorId: string): Promise<MyAiAgentListResponse> {
-    const result = await this.repository.listOwnedAgents(actorId);
+    const result = await this.repository.listOwnedAgents(
+      actorId,
+      this.clock.now(),
+    );
     if (result.kind === 'owner_inactive') {
       throw new ApiException(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', {
         key: 'errors:http.unauthenticated',

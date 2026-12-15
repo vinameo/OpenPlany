@@ -1,0 +1,32 @@
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+}
+
+.inner {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 5dvh var(--mantine-spacing-md) var(--mantine-spacing-xl);
+}
+
+.dialog {
+  width: min(420px, 100%);
+  animation: pat-dialog-in 160ms ease;
+}
+
+@keyframes pat-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

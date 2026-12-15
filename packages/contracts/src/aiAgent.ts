@@ -190,6 +190,12 @@ export interface MyAiAgentResponse {
   /** True while an Instance admin hold (users.admin_deactivated_at) is set. */
   deactivatedByAdmin: boolean;
   enabledProjectCount: number;
+  /**
+   * Active connection keys (`revoked_at IS NULL AND expires_at > now()`),
+   * counted the same way the minting cap counts, so it never exceeds
+   * `PAT_MAX_ACTIVE_PER_AGENT`.
+   */
+  activeTokenCount: number;
   createdAt: string;
   updatedAt: string;
 }

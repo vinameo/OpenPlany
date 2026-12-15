@@ -1,0 +1,44 @@
+.keyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-md);
+  flex-wrap: wrap;
+  padding: var(--mantine-spacing-sm) 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.keyRow:last-of-type {
+  border-bottom: none;
+}
+
+.keyMeta {
+  flex: 1;
+  min-width: 200px;
+}
+
+.tokenPrefix {
+  font-family: var(--mantine-font-family-monospace);
+  word-break: break-all;
+}
+
+.archivedToggle {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-anchor);
+}
+
+.archivedList {
+  border-top: 1px dashed var(--mantine-color-default-border);
+  padding-top: var(--mantine-spacing-sm);
+}
+
+.archivedRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--mantine-spacing-xs) 0;
+}
+
+.tabularNums {
+  font-variant-numeric: tabular-nums;
+}
