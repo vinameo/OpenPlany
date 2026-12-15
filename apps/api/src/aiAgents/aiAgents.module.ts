@@ -27,6 +27,7 @@ import { passwordConfirmationProvider } from '../auth/passwordConfirmation.js';
 import { PatIssueRateLimitGuard } from './patIssueRateLimitGuard.js';
 import { PAT_ISSUE_REAUTH_CONFIRMATION_OPTIONS } from './patIssueConfirmation.js';
 import { ProjectAiAgentsController } from './projectAiAgents.controller.js';
+import { PatShieldModule } from './patShield.module.js';
 import { AgentPatsRepository } from './repositories/agentPats.repository.js';
 import { AiAgentsRepository } from './repositories/aiAgents.repository.js';
 import { TypeOrmAgentPatsRepository } from './repositories/typeOrmAgentPats.repository.js';
@@ -48,6 +49,7 @@ import {
     WorkspacesModule,
     ProjectsModule,
     ProjectAccessModule,
+    PatShieldModule,
     TypeOrmModule.forFeature([
       User,
       AgentProjectScope,

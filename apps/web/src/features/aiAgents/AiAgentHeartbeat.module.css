@@ -1,0 +1,87 @@
+.activityBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connectedDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: #10b981;
+}
+
+[data-mantine-color-scheme="dark"] .connectedDot {
+  background-color: #34d399;
+}
+
+.connectedText {
+  color: #047857;
+}
+
+[data-mantine-color-scheme="dark"] .connectedText {
+  color: #6ee7b7;
+}
+
+.loopPill {
+  text-transform: none;
+}
+
+.loopBanner {
+  border-color: var(--mantine-color-red-4);
+}
+
+.loopBannerBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.bannerActions {
+  flex-wrap: wrap;
+}
+
+.detailsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-anchor);
+}
+
+.detailsToggleIcon {
+  transition: transform 120ms ease;
+}
+
+.detailsToggleOpen {
+  transform: rotate(180deg);
+}
+
+.detailsList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: var(--mantine-spacing-sm) 0 0;
+  border-top: 1px dashed var(--mantine-color-default-border);
+}
+
+.detailsRow {
+  display: flex;
+  gap: var(--mantine-spacing-xs);
+  flex-wrap: wrap;
+}
+
+.detailsTerm {
+  margin: 0;
+  min-width: 120px;
+  color: var(--mantine-color-dimmed);
+}
+
+.detailsValue {
+  margin: 0;
+  font-family: var(--mantine-font-family-monospace);
+  word-break: break-all;
+}

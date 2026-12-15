@@ -39,6 +39,7 @@ import { TypeOrmWorkspaceMembersRepository } from './members/typeOrmWorkspaceMem
 
 import { ProjectAccessModule } from '../projects/access/projectAccess.module.js';
 import { RolesModule } from '../roles/roles.module.js';
+import { PatShieldModule } from '../aiAgents/patShield.module.js';
 import { Project } from '../projects/entities/project.entity.js';
 import { ProjectMember } from '../projects/entities/projectMember.entity.js';
 import { ProjectMemberRoleHistory } from '../projects/entities/projectMemberRoleHistory.entity.js';
@@ -49,6 +50,7 @@ import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity
     AuthModule,
     RolesModule,
     ProjectAccessModule,
+    PatShieldModule,
     TypeOrmModule.forFeature([
       User,
       Workspace,

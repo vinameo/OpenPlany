@@ -123,6 +123,7 @@ export abstract class AiAgentsRepository {
     workspaceId: string;
     projectId: string;
     includeOwnerEmail: boolean;
+    now: Date;
   }): Promise<ProjectAiAgentListResponse>;
 
   abstract setProjectAiAgentBlocked(params: {

@@ -40,6 +40,7 @@ import { RolePermission } from '../roles/entities/rolePermission.entity.js';
 import { RolePermissionHistory } from '../roles/entities/rolePermissionHistory.entity.js';
 import { UserCreateRateLimitGuard } from './userCreateRateLimitGuard.js';
 import { RolesModule } from '../roles/roles.module.js';
+import { PatShieldModule } from '../aiAgents/patShield.module.js';
 import { AgentProjectScope } from '../aiAgents/entities/agentProjectScope.entity.js';
 import { PersonalAccessToken } from '../aiAgents/entities/personalAccessToken.entity.js';
 import { Project } from '../projects/entities/project.entity.js';
@@ -58,6 +59,7 @@ import { TypeOrmAdminAiAgentPatsRepository } from './aiAgents/repositories/typeO
     AuthModule,
     RolesModule,
     UserEventsModule,
+    PatShieldModule,
     TypeOrmModule.forFeature([
       User,
       Role,

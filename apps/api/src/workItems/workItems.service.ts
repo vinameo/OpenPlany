@@ -10,7 +10,12 @@ import { WorkItemsRepository } from './repositories/workItems.repository.js';
 export interface CreateWorkItemServiceInput {
   workspaceId: string;
   project: AccessibleProject;
+  /** Human/owner id used for access checks (`ownerUserId` on PAT calls). */
   actorId: string;
+  /** Child agent id on PAT calls, undefined on cookie calls. */
+  agentUserId?: string;
+  /** Audit attribution (`agent.id` on PAT calls); defaults to `actorId`. */
+  createdById?: string;
   title: string;
   description: string;
   idempotencyKey: string;
@@ -38,10 +43,15 @@ export class WorkItemsService {
     input: CreateWorkItemServiceInput,
   ): Promise<CreateWorkItemServiceResult> {
     const now = this.clock.now();
+    const createdById = input.createdById ?? input.actorId;
     const result = await this.repository.create({
       workspaceId: input.workspaceId,
       projectId: input.project.project.id,
       actorId: input.actorId,
+      ...(input.agentUserId === undefined
+        ? {}
+        : { agentUserId: input.agentUserId }),
+      createdById,
       title: input.title,
       description: input.description,
       idempotencyKey: input.idempotencyKey,
@@ -56,7 +66,7 @@ export class WorkItemsService {
           workItemId: result.workItem.id,
           projectId: input.project.project.id,
           workspaceId: input.workspaceId,
-          actorId: input.actorId,
+          actorId: createdById,
           number: result.workItem.number,
           requestId: input.requestId,
         });
@@ -72,7 +82,7 @@ export class WorkItemsService {
         this.events.onWorkItemReplayed({
           workItemId: result.workItem.id,
           projectId: input.project.project.id,
-          actorId: input.actorId,
+          actorId: createdById,
           requestId: input.requestId,
         });
         return {
@@ -91,7 +101,7 @@ export class WorkItemsService {
       case 'forbidden':
         this.events.onWorkItemForbidden(
           input.project.project.id,
-          input.actorId,
+          createdById,
           input.requestId,
         );
         throw new ApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', {
@@ -106,7 +116,7 @@ export class WorkItemsService {
       case 'key_reused':
         this.events.onWorkItemKeyReused(
           input.project.project.id,
-          input.actorId,
+          createdById,
           input.requestId,
         );
         throw new ApiException(

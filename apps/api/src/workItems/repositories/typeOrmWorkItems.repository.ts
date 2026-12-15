@@ -37,6 +37,9 @@ export class TypeOrmWorkItemsRepository implements WorkItemsRepository {
           workspaceId: input.workspaceId,
           projectId: input.projectId,
           actorId: input.actorId,
+          ...(input.agentUserId === undefined
+            ? {}
+            : { agentUserId: input.agentUserId }),
           projectLock: 'for_no_key_update',
         });
 
@@ -58,7 +61,7 @@ export class TypeOrmWorkItemsRepository implements WorkItemsRepository {
         // (packages/docs/22-priority-work-item/3-database-spec.md DB B3.3, RQ D8, INV-06)
         const existing = await manager.findOne(WorkItem, {
           where: {
-            createdById: input.actorId,
+            createdById: input.createdById,
             idempotencyKey: input.idempotencyKey,
           },
           withDeleted: true,
@@ -147,8 +150,8 @@ export class TypeOrmWorkItemsRepository implements WorkItemsRepository {
           title: input.title,
           description: input.description,
           idempotencyKey: input.idempotencyKey,
-          createdById: input.actorId,
-          updatedById: null,
+          createdById: input.createdById,
+          updatedById: input.createdById,
           createdAt: input.now,
           updatedAt: input.now,
           deletedAt: null,

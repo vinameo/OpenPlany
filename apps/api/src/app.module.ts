@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AdminModule } from './admin/admin.module.js';
@@ -13,6 +14,8 @@ import { WorkItemsModule } from './workItems/workItems.module.js';
 import { StatesModule } from './states/states.module.js';
 import { PrioritiesModule } from './priorities/priorities.module.js';
 import { AiAgentsModule } from './aiAgents/aiAgents.module.js';
+import { PatShieldModule } from './aiAgents/patShield.module.js';
+import { ApiExceptionFilter } from './common/apiExceptionFilter.js';
 
 @Module({
   imports: [
@@ -33,8 +36,12 @@ import { AiAgentsModule } from './aiAgents/aiAgents.module.js';
     StatesModule,
     PrioritiesModule,
     AiAgentsModule,
+    PatShieldModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_FILTER, useClass: ApiExceptionFilter },
+  ],
 })
 export class AppModule {}

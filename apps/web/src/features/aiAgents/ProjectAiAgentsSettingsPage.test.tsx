@@ -51,6 +51,8 @@ const sampleScopedAgent: ProjectAiAgentItemResponse = {
   effectiveRole: "contributor",
   blockedAt: null,
   blockedById: null,
+  lastSeenAt: null,
+  loopAlert: null,
   owner: {
     id: "u-binh",
     displayName: "Binh Tran",

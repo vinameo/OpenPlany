@@ -4,6 +4,8 @@ export interface CreateWorkItemRepoInput {
   workspaceId: string;
   projectId: string;
   actorId: string;
+  agentUserId?: string;
+  createdById: string;
   title: string;
   description: string;
   idempotencyKey: string;

@@ -1053,6 +1053,8 @@ export const vi: TranslatedCatalog = {
     "overview.connectionKeysPlaceholder": "Khoá kết nối sẽ sớm ra mắt",
     "overview.operationalStatusPlaceholder":
       "Theo dõi tình trạng sẽ sớm ra mắt",
+    "overview.operationalAttention_other":
+      "{{count}} AI Agent cần kiểm tra vòng lặp",
     "roleOption.viewer": "Viewer — Chỉ xem",
     "roleOption.commenter": "Commenter — Xem & bình luận",
     "roleOption.contributor": "Contributor — Làm & cập nhật việc",
@@ -1249,5 +1251,33 @@ export const vi: TranslatedCatalog = {
     "errors.currentPasswordIncorrect": "Mật khẩu hiện tại của bạn không đúng.",
     "errors.tooManyPasswordAttempts_other":
       "Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau {{count}} phút.",
+    "errors.agentTokenNotAllowed":
+      "Khoá kết nối không dùng được ở trang này. Bạn hãy mở OpenPlany bằng trình duyệt.",
+    "errors.patRateLimited":
+      "Khoá kết nối này đang gửi yêu cầu quá nhanh. Bạn hãy chờ {{seconds}} giây rồi thử lại.",
+    "errors.agentLoopDetected":
+      "AI Agent này đang bị kẹt lặp lại cùng một lỗi. Bạn hãy chờ {{seconds}} giây trước khi thử lại.",
+    "activity.connected": "Đang kết nối",
+    "activity.connectedTooltip": "Hoạt động trong 2 phút qua",
+    "activity.lastSeen": "Hoạt động {{time}}",
+    "activity.neverConnected": "Chưa từng kết nối",
+    "loopAlert.title": "AI Agent đang bị kẹt vòng lặp gọi lỗi",
+    "loopAlert.description":
+      "AI Agent này liên tục gửi cùng một yêu cầu không hợp lệ nên OpenPlany đã tạm dừng nó trong {{seconds}} giây để bảo vệ máy chủ. Bạn hãy thu hồi khoá đang lỗi nếu tình trạng này tiếp diễn.",
+    "loopAlert.revokeFailingKey": "Thu hồi khoá đang lỗi",
+    "loopAlert.technicalDetails": "Chi tiết kỹ thuật",
+    "loopAlert.rowPill": "Đang lặp lỗi",
+    "loopAlert.loopCheckNeeded": "Cần kiểm tra vòng lặp",
+    "loopAlert.tokenPrefixLabel": "Tiền tố khoá",
+    "loopAlert.errorCodeLabel": "Mã lỗi",
+    "loopAlert.routeLabel": "Đường dẫn",
+    "loopAlert.trippedAtLabel": "Thời điểm kích hoạt",
+    "loopAlert.tokenPrefixTooltip":
+      "Các ký tự đầu của khoá kết nối đang bị lặp lỗi",
+    "loopAlert.operationalAttentionTooltip":
+      "Số AI Agent đang tạm dừng hoặc cần kiểm tra vòng lặp",
+    "admin.loopingFilter": "Đang lặp lỗi ({{count}})",
+    "admin.loopingFilterAriaLabel":
+      "Chỉ hiện AI Agent đang lặp lỗi ({{count}})",
   },
 };

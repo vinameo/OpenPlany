@@ -138,6 +138,58 @@ describe('ProjectAccessGuard', () => {
     expect(request.project).toBe(ACCESSIBLE);
   });
 
+  it('TC10: resolves project access with ownerUserId and agentUserId on agent PAT calls', async () => {
+    const { guard, resolver } = makeSetup();
+    resolver.lookup = { kind: 'accessible', project: ACCESSIBLE };
+    const { ctx } = makeContext('PROJ1', {
+      auth: {
+        actorKind: 'agent',
+        userId: 'agent-1',
+        ownerUserId: 'owner-1',
+        patId: 'pat-1',
+        isResetOnly: false,
+        isInstanceAdmin: false,
+      },
+    });
+
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(resolver.lastLookupInput).toEqual({
+      workspaceId: 'ws-1',
+      userId: 'owner-1',
+      workspaceRole: 'member',
+      agentUserId: 'agent-1',
+      identifier: 'PROJ1',
+    });
+  });
+
+  it('TC10: attributes a forbidden project lookup to the sponsoring owner on agent PAT calls', async () => {
+    const { guard, resolver, events } = makeSetup();
+    resolver.lookup = { kind: 'forbidden', projectId: 'p-1' };
+    const { ctx } = makeContext('PROJ1', {
+      auth: {
+        actorKind: 'agent',
+        userId: 'agent-1',
+        ownerUserId: 'owner-1',
+        patId: 'pat-1',
+        isResetOnly: false,
+        isInstanceAdmin: false,
+      },
+    });
+
+    await expect(guard.canActivate(ctx)).rejects.toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN',
+    });
+    expect(events.accessDeniedEvents).toEqual([
+      {
+        projectId: 'p-1',
+        workspaceId: 'ws-1',
+        userId: 'owner-1',
+        requestId: 'req-1',
+      },
+    ]);
+  });
+
   it('answers 429 for every miss past the limit, hiding 403 vs 404, and warns once (BR1)', async () => {
     const { guard, resolver, events } = makeSetup(2);
     resolver.lookup = { kind: 'forbidden', projectId: 'p-1' };

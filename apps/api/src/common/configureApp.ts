@@ -4,7 +4,6 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getAllowedOrigins } from './allowedOrigins.js';
-import { ApiExceptionFilter } from './apiExceptionFilter.js';
 import { requestIdMiddleware } from './requestId.middleware.js';
 import { languageMiddleware } from '../i18n/language.middleware.js';
 import { createValidationPipe } from './validation.js';
@@ -44,5 +43,4 @@ export function configureApp(app: INestApplication): void {
     credentials: true,
   });
   app.useGlobalPipes(createValidationPipe());
-  app.useGlobalFilters(new ApiExceptionFilter());
 }

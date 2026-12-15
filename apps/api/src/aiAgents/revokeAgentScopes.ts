@@ -6,12 +6,14 @@ import {
   type FindOptionsWhere,
 } from 'typeorm';
 import { AgentProjectScope } from './entities/agentProjectScope.entity.js';
+import type { PatRedisShieldService } from './patRedisShield.service.js';
 
 export interface RevokeAgentScopesOptions {
   ownerUserId: string;
   workspaceId?: string;
   projectIds?: readonly string[];
   now: Date;
+  patShield?: PatRedisShieldService;
 }
 
 /**
@@ -50,5 +52,8 @@ export async function revokeAgentScopesForOwner(
     ...where,
     blockedAt: IsNull(),
   });
+  // Evict the owner's cached PATs once for both the retained blocked rows
+  // and the deleted rows so the former-member re-add path is covered too.
+  await options.patShield?.evictOwnerCache(ownerUserId);
   return result.affected ?? 0;
 }

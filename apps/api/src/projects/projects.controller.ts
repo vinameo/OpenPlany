@@ -17,8 +17,15 @@ import type {
   UpdateProjectResponse,
 } from '@repo/contracts';
 import type { Request } from 'express';
+import { AllowAgentPat } from '../auth/allowAgentPat.decorator.js';
+import { CurrentActor } from '../auth/currentActor.decorator.js';
 import { CurrentUserId } from '../auth/currentUser.decorator.js';
 import { SessionGuard } from '../auth/guards/sessionGuard.js';
+import {
+  accessActorId,
+  agentUserIdOf,
+  type RequestActor,
+} from '../auth/requestAuth.js';
 import { CurrentWorkspace } from '../workspaces/currentWorkspace.decorator.js';
 import type { MemberWorkspace } from '../workspaces/repositories/workspaces.repository.js';
 import { WorkspaceWrite } from '../workspaces/workspaceAccess.decorator.js';
@@ -40,16 +47,23 @@ export class ProjectsController {
   constructor(private readonly service: ProjectsService) {}
 
   @Get('projects')
+  @AllowAgentPat()
   @UseGuards(WorkspaceMemberGuard)
   list(
     @CurrentWorkspace() ws: MemberWorkspace,
-    @CurrentUserId() userId: string,
+    @CurrentActor() actor: RequestActor,
     @Req() req: Request & { requestId?: string },
   ): Promise<ProjectListResponse> {
-    return this.service.list(ws, userId, req.requestId);
+    return this.service.list(
+      ws,
+      accessActorId(actor),
+      req.requestId,
+      agentUserIdOf(actor),
+    );
   }
 
   @Get(`projects/:${PROJECT_ROUTE_PARAM}`)
+  @AllowAgentPat()
   @ProjectRead()
   get(
     @CurrentWorkspace() ws: MemberWorkspace,

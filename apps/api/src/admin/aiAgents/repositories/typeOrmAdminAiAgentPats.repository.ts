@@ -16,6 +16,7 @@ import { User } from '../../../auth/entities/user.entity.js';
 import { escapeLikeWildcards } from '../../../database/findOperators.js';
 import { runTransactionWithRetry } from '../../../database/transactionRetry.js';
 import { PersonalAccessToken } from '../../../aiAgents/entities/personalAccessToken.entity.js';
+import { PatRedisShieldService } from '../../../aiAgents/patRedisShield.service.js';
 import { isActiveInstanceAdmin } from '../../repositories/adminUsersRepository.js';
 import {
   AdminAiAgentPatsRepository,
@@ -26,7 +27,10 @@ import {
 export class TypeOrmAdminAiAgentPatsRepository extends AdminAiAgentPatsRepository {
   private readonly logger = new Logger(TypeOrmAdminAiAgentPatsRepository.name);
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly patShield: PatRedisShieldService,
+  ) {
     super();
   }
 
@@ -55,7 +59,13 @@ export class TypeOrmAdminAiAgentPatsRepository extends AdminAiAgentPatsRepositor
     tokenId: string;
     now: Date;
   }): Promise<RevokeAdminAgentPatOutcome> {
-    return runTransactionWithRetry(
+    let evictionTarget: {
+      patId: string;
+      tokenHash: string;
+      agentUserId: string;
+      ownerUserId: string;
+    } | null = null;
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<RevokeAdminAgentPatOutcome> => {
         // 1. Re-check the instance-admin role on the locked actor row: the
@@ -94,6 +104,13 @@ export class TypeOrmAdminAiAgentPatsRepository extends AdminAiAgentPatsRepositor
           pat.revokeReason = 'admin_emergency';
         }
 
+        evictionTarget = {
+          patId: pat.id,
+          tokenHash: pat.tokenHash,
+          agentUserId: pat.agentUserId,
+          ownerUserId: pat.ownerUserId,
+        };
+
         const items = await this.mapWithSponsors(manager, [pat]);
         const item = items[0];
         if (!item) {
@@ -111,6 +128,10 @@ export class TypeOrmAdminAiAgentPatsRepository extends AdminAiAgentPatsRepositor
           ),
       },
     );
+    if (outcome.kind === 'ok' && evictionTarget !== null) {
+      await this.patShield.evictPat(evictionTarget);
+    }
+    return outcome;
   }
 
   /**

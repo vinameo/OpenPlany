@@ -2,6 +2,7 @@ import { type ExecutionContext, HttpStatus } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import type { PatAuthService } from '../../aiAgents/patAuth.service.js';
 import { ApiException } from '../../common/apiException.js';
 import {
   FakeClock,
@@ -15,12 +16,14 @@ import {
   NOW,
 } from '../../../test/fakes/authFakes.js';
 import { AuthService } from '../auth.service.js';
+import { AllowAgentPat } from '../allowAgentPat.decorator.js';
 import { AllowResetOnlySession } from '../currentUser.decorator.js';
 import { SessionCookie } from '../sessionCookie.js';
 import { SessionIssuer } from '../sessionIssuer.js';
 import { SessionGuard } from './sessionGuard.js';
 
 const COOKIE = 'op_session';
+const VALID_PAT = 'op_pat_A'.padEnd(50, 'a');
 
 class PlainController {
   handler(): void {}
@@ -28,6 +31,11 @@ class PlainController {
 
 class ResetController {
   @AllowResetOnlySession()
+  handler(): void {}
+}
+
+class AgentController {
+  @AllowAgentPat()
   handler(): void {}
 }
 
@@ -50,19 +58,31 @@ function setup() {
     new SessionIssuer(config),
     config,
   );
+  const patAuth = { authenticate: vi.fn() };
+  const sessionCookie = new SessionCookie(config);
   const guard = new SessionGuard(
     authService,
-    new SessionCookie(config),
+    sessionCookie,
     new Reflector(),
+    patAuth as unknown as PatAuthService,
   );
-  return { guard, sessions };
+  return { guard, sessions, patAuth, sessionCookie };
 }
 
 function contextFor(
   controller: new () => object,
   cookies: Record<string, string>,
+  headers: Record<string, string> = {},
 ) {
-  const request = { cookies } as unknown as Request;
+  const normalizedHeaders = new Map(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  const request = {
+    cookies,
+    header: (name: string) => normalizedHeaders.get(name.toLowerCase()),
+    ip: '203.0.113.9',
+    requestId: 'req-1',
+  } as unknown as Request;
   const cookie = vi.fn();
   const clearCookie = vi.fn();
   const response = { cookie, clearCookie } as unknown as Response;
@@ -165,7 +185,10 @@ describe('SessionGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
 
     expect(request.auth).toEqual({
+      actorKind: 'human',
       userId: 'user-1',
+      ownerUserId: null,
+      patId: null,
       isResetOnly: false,
       isInstanceAdmin: false,
     });
@@ -231,5 +254,180 @@ describe('SessionGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
 
     expect(request.auth?.isResetOnly).toBe(true);
+  });
+
+  it('TC06: rejects malformed Authorization headers on the Bearer branch without touching the cookie or calling PatAuthService', async () => {
+    const { guard, sessions, patAuth, sessionCookie } = setup();
+    sessions.active = {
+      session: makeSession(),
+      user: makeUser({ isSuperuser: true }),
+    };
+    const readSpy = vi.spyOn(sessionCookie, 'read');
+    const malformed = [
+      'Basic abc',
+      'Bearer op_pat_invalid',
+      `Bearer op_pat_${'a'.repeat(42)}`,
+      `Bearer op_pat_${'a'.repeat(44)}`,
+      VALID_PAT.replace('Bearer ', ''),
+    ];
+
+    for (const authorization of malformed) {
+      const { context, cookie, clearCookie } = contextFor(
+        PlainController,
+        { [COOKIE]: 'valid-cookie' },
+        { Authorization: authorization },
+      );
+      await expectApiError(
+        guard.canActivate(context),
+        HttpStatus.UNAUTHORIZED,
+        'UNAUTHENTICATED',
+      );
+      expect(cookie).not.toHaveBeenCalled();
+      expect(clearCookie).not.toHaveBeenCalled();
+    }
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(patAuth.authenticate).not.toHaveBeenCalled();
+  });
+
+  it('TC06: rejects a well-formed invalid Bearer PAT with 401 while a valid admin cookie is present, with zero Set-Cookie and zero cookie reads', async () => {
+    const { guard, sessions, patAuth, sessionCookie } = setup();
+    sessions.active = {
+      session: makeSession(),
+      user: makeUser({ isSuperuser: true }),
+    };
+    patAuth.authenticate.mockResolvedValue({ kind: 'invalid' });
+    const readSpy = vi.spyOn(sessionCookie, 'read');
+    const setSpy = vi.spyOn(sessionCookie, 'set');
+    const clearSpy = vi.spyOn(sessionCookie, 'clear');
+    const { context, cookie, clearCookie } = contextFor(
+      AgentController,
+      { [COOKIE]: 'admin-cookie' },
+      { Authorization: `Bearer ${VALID_PAT}` },
+    );
+
+    await expectApiError(
+      guard.canActivate(context),
+      HttpStatus.UNAUTHORIZED,
+      'UNAUTHENTICATED',
+    );
+    expect(cookie).not.toHaveBeenCalled();
+    expect(clearCookie).not.toHaveBeenCalled();
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(clearSpy).not.toHaveBeenCalled();
+    expect(patAuth.authenticate).toHaveBeenCalledWith(VALID_PAT, {
+      ip: '203.0.113.9',
+      requestId: 'req-1',
+    });
+  });
+
+  it('TC09: rejects a valid Bearer PAT with 403 AGENT_TOKEN_NOT_ALLOWED on routes without @AllowAgentPat()', async () => {
+    const { guard, sessions, patAuth } = setup();
+    sessions.active = {
+      session: makeSession(),
+      user: makeUser({ isSuperuser: true }),
+    };
+    const { context, cookie, clearCookie } = contextFor(
+      PlainController,
+      { [COOKIE]: 'admin-cookie' },
+      { Authorization: `Bearer ${VALID_PAT}` },
+    );
+
+    await expectApiError(
+      guard.canActivate(context),
+      HttpStatus.FORBIDDEN,
+      'AGENT_TOKEN_NOT_ALLOWED',
+    );
+    expect(patAuth.authenticate).not.toHaveBeenCalled();
+    expect(cookie).not.toHaveBeenCalled();
+    expect(clearCookie).not.toHaveBeenCalled();
+  });
+
+  it('TC07: authenticates a valid Bearer PAT strictly as the scoped agent (isInstanceAdmin false) and ignores the admin cookie', async () => {
+    const { guard, sessions, patAuth, sessionCookie } = setup();
+    sessions.active = {
+      session: makeSession(),
+      user: makeUser({ isSuperuser: true }),
+    };
+    patAuth.authenticate.mockResolvedValue({
+      kind: 'ok',
+      tokenHash: 'hash',
+      auth: {
+        patId: 'pat-1',
+        agentUserId: 'agent-1',
+        agentHandle: 'binh.coder-1',
+        ownerUserId: 'owner-1',
+        expiresAtMs: Date.now() + 60_000,
+      },
+    });
+    const readSpy = vi.spyOn(sessionCookie, 'read');
+    const setSpy = vi.spyOn(sessionCookie, 'set');
+    const clearSpy = vi.spyOn(sessionCookie, 'clear');
+    const { context, request, cookie, clearCookie } = contextFor(
+      AgentController,
+      { [COOKIE]: 'admin-cookie' },
+      { Authorization: `Bearer ${VALID_PAT}` },
+    );
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.auth).toEqual({
+      actorKind: 'agent',
+      userId: 'agent-1',
+      ownerUserId: 'owner-1',
+      patId: 'pat-1',
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    });
+    expect(cookie).not.toHaveBeenCalled();
+    expect(clearCookie).not.toHaveBeenCalled();
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(clearSpy).not.toHaveBeenCalled();
+  });
+
+  it('TC11: maps a loop-tripped PAT outcome to 429 AGENT_LOOP_DETECTED with Retry-After seconds', async () => {
+    const { guard, patAuth } = setup();
+    patAuth.authenticate.mockResolvedValue({
+      kind: 'loop_tripped',
+      retryAfterSeconds: 58,
+    });
+    const { context, request } = contextFor(
+      AgentController,
+      {},
+      { Authorization: `Bearer ${VALID_PAT}` },
+    );
+
+    const error: unknown = await guard.canActivate(context).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ApiException);
+    expect((error as ApiException).getStatus()).toBe(429);
+    expect((error as ApiException).code).toBe('AGENT_LOOP_DETECTED');
+    expect((error as ApiException).retryAfterSeconds).toBe(58);
+    expect(request.auth).toBeUndefined();
+  });
+
+  it('maps a rate-limited PAT outcome to 429 PAT_RATE_LIMITED with Retry-After seconds', async () => {
+    const { guard, patAuth } = setup();
+    patAuth.authenticate.mockResolvedValue({
+      kind: 'rate_limited',
+      retryAfterSeconds: 42,
+    });
+    const { context, request } = contextFor(
+      AgentController,
+      {},
+      { Authorization: `Bearer ${VALID_PAT}` },
+    );
+
+    const error: unknown = await guard.canActivate(context).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ApiException);
+    expect((error as ApiException).getStatus()).toBe(429);
+    expect((error as ApiException).code).toBe('PAT_RATE_LIMITED');
+    expect((error as ApiException).retryAfterSeconds).toBe(42);
+    expect(request.auth).toBeUndefined();
   });
 });

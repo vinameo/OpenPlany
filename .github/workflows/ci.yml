@@ -29,6 +29,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       # e2e tests derive <db>_test from this URL (apps/api/test/e2eEnv.ts).
       DATABASE_URL: postgresql://openplany:openplany@localhost:5432/openplany
@@ -90,6 +99,15 @@ jobs:
           --health-cmd "pg_isready -U openplany -d openplany"
           --health-interval 5s
           --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
           --health-retries 10
     env:
       # The tests derive their own throwaway <db>_e2e from this URL (apps/web/playwright.config.ts).

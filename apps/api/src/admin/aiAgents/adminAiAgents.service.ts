@@ -19,7 +19,7 @@ export class AdminAiAgentsService {
   ) {}
 
   list(query: ListAdminAiAgentsQueryDto): Promise<AdminAiAgentListResponse> {
-    return this.repository.list(query);
+    return this.repository.list(query, this.clock.now());
   }
 
   async updateStatus(

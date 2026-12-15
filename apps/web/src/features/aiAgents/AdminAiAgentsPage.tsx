@@ -31,6 +31,7 @@ import { AdminPageLayout } from "../admin/AdminPageLayout";
 import { useAuth } from "../auth/useAuth";
 import { SearchIcon } from "../workspaces/icons";
 import { AdminAgentPatMatchCard } from "./AdminAgentPatMatchCard";
+import { AiAgentActivityBadge, AiAgentLoopPill } from "./AiAgentActivityBadge";
 import { AiAgentIdentityCell, AiAgentSponsorCell } from "./AiAgentCells";
 import { mapAiAgentMutationError } from "./aiAgentErrors";
 import {
@@ -40,9 +41,13 @@ import {
 } from "./api/aiAgentQueries";
 import classes from "./AdminAiAgentsPage.module.css";
 
+interface AdminAiAgentPageParams extends Required<AdminAiAgentListQuery> {
+  looping: boolean;
+}
+
 function parseAdminAiAgentParams(
   searchParams: URLSearchParams,
-): Required<AdminAiAgentListQuery> {
+): AdminAiAgentPageParams {
   const search = searchParams.get("search") ?? "";
   const rawStatus = searchParams.get("status");
   const status: AdminAiAgentStatusFilter =
@@ -52,7 +57,8 @@ function parseAdminAiAgentParams(
       : "all";
   const rawPage = Number.parseInt(searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
-  return { search, status, page };
+  const looping = searchParams.get("looping") === "1";
+  return { search, status, page, looping };
 }
 
 /**
@@ -73,7 +79,7 @@ function normalizeAdminSearchValue(raw: string): string {
 }
 
 function toAdminAiAgentSearchParams(
-  params: Required<AdminAiAgentListQuery>,
+  params: AdminAiAgentPageParams,
 ): URLSearchParams {
   const next = new URLSearchParams();
   if (params.search.trim().length > 0) {
@@ -81,6 +87,9 @@ function toAdminAiAgentSearchParams(
   }
   if (params.status !== "all") {
     next.set("status", params.status);
+  }
+  if (params.looping) {
+    next.set("looping", "1");
   }
   if (params.page > 1) {
     next.set("page", String(params.page));
@@ -103,7 +112,7 @@ export function AdminAiAgentsPage() {
   );
 
   const updateParams = useCallback(
-    (next: Required<AdminAiAgentListQuery>) => {
+    (next: AdminAiAgentPageParams) => {
       setSearchParams(toAdminAiAgentSearchParams(next), { replace: true });
     },
     [setSearchParams],
@@ -122,7 +131,11 @@ export function AdminAiAgentsPage() {
     : null;
 
   const listQuery = useAdminAiAgentsQuery(
-    patPrefix === null ? params : { ...params, search: "" },
+    {
+      search: patPrefix === null ? params.search : "",
+      status: params.status,
+      page: params.page,
+    },
     isInstanceAdmin,
   );
   const patSearchQuery = useAdminAgentPatSearchQuery(
@@ -146,12 +159,17 @@ export function AdminAiAgentsPage() {
     );
   }
 
-  const total = listQuery.data?.total ?? 0;
   const pageSize = listQuery.data?.pageSize ?? ADMIN_USERS_PAGE_SIZE;
+  const loadedItems = listQuery.data?.items ?? [];
+  const loopingItems = loadedItems.filter((agent) => agent.loopAlert !== null);
+  const loopingCount = loopingItems.length;
+  const items = params.looping ? loopingItems : loadedItems;
+  const total = params.looping ? loopingCount : (listQuery.data?.total ?? 0);
   const totalPages = Math.ceil(total / pageSize);
-  const items = listQuery.data?.items ?? [];
   const hasActiveFilters =
-    params.search.trim().length > 0 || params.status !== "all";
+    params.search.trim().length > 0 ||
+    params.status !== "all" ||
+    params.looping;
 
   const countBadge = (
     <Badge
@@ -244,6 +262,25 @@ export function AdminAiAgentsPage() {
             >
               {t("aiAgent:admin.statusPaused")}
             </Button>
+            <Button
+              size="md"
+              radius="xl"
+              variant={params.looping ? "light" : "default"}
+              color="red"
+              aria-pressed={params.looping}
+              aria-label={t("agentPat:admin.loopingFilterAriaLabel", {
+                count: loopingCount,
+              })}
+              onClick={() =>
+                updateParams({
+                  ...params,
+                  looping: !params.looping,
+                  page: 1,
+                })
+              }
+            >
+              {t("agentPat:admin.loopingFilter", { count: loopingCount })}
+            </Button>
           </Group>
         </div>
 
@@ -299,7 +336,12 @@ export function AdminAiAgentsPage() {
                   size="xs"
                   mt="xs"
                   onClick={() =>
-                    updateParams({ search: "", status: "all", page: 1 })
+                    updateParams({
+                      search: "",
+                      status: "all",
+                      looping: false,
+                      page: 1,
+                    })
                   }
                 >
                   {t("aiAgent:admin.clearFilters")}
@@ -338,15 +380,23 @@ export function AdminAiAgentsPage() {
                           <AiAgentSponsorCell owner={agent.owner} />
                         </Table.Td>
                         <Table.Td>
-                          <Badge
-                            size="sm"
-                            variant="light"
-                            color={agent.isActive ? "teal" : "gray"}
-                          >
-                            {agent.isActive
-                              ? t("aiAgent:badge.active")
-                              : t("aiAgent:badge.inactive")}
-                          </Badge>
+                          <Stack gap={4}>
+                            <Group gap="xs" wrap="wrap">
+                              <Badge
+                                size="sm"
+                                variant="light"
+                                color={agent.isActive ? "teal" : "gray"}
+                              >
+                                {agent.isActive
+                                  ? t("aiAgent:badge.active")
+                                  : t("aiAgent:badge.inactive")}
+                              </Badge>
+                              {agent.loopAlert !== null && <AiAgentLoopPill />}
+                            </Group>
+                            <AiAgentActivityBadge
+                              lastSeenAt={agent.lastSeenAt}
+                            />
+                          </Stack>
                         </Table.Td>
                         <Table.Td>
                           <Group gap="xs" wrap="nowrap" align="center">

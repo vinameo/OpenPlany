@@ -28,9 +28,11 @@ import {
 import { ProjectAccessPolicyStore } from '../../roles/projectAccessPolicyStore.js';
 import { Workspace } from '../../workspaces/entities/workspace.entity.js';
 import { WorkspaceMember } from '../../workspaces/entities/workspaceMember.entity.js';
+import { loadAgentTelemetry } from '../agentTelemetry.js';
 import { countActiveAgentPats } from '../countActiveAgentPats.js';
 import { countEnabledProjectsForAgents } from '../countEnabledAgentProjects.js';
 import { AgentProjectScope } from '../entities/agentProjectScope.entity.js';
+import { PatRedisShieldService } from '../patRedisShield.service.js';
 import {
   AiAgentsRepository,
   type CreateOwnedAiAgentOutcome,
@@ -60,6 +62,8 @@ function toMyAiAgentResponse(
     deactivatedByAdmin: row.adminDeactivatedAt !== null,
     enabledProjectCount,
     activeTokenCount,
+    lastSeenAt: row.lastActive ? row.lastActive.toISOString() : null,
+    loopAlert: null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -73,6 +77,8 @@ async function buildProjectAiAgentItems(
     projectId: string;
     scopes: readonly AgentProjectScope[];
     includeOwnerEmail: boolean;
+    patShield: PatRedisShieldService;
+    now: Date;
   },
 ): Promise<ProjectAiAgentItemResponse[]> {
   if (params.scopes.length === 0) return [];
@@ -148,9 +154,28 @@ async function buildProjectAiAgentItems(
         avatarUrl: owner.avatar,
         isActive: owner.isActive,
       },
+      lastSeenAt: agent.lastActive ? agent.lastActive.toISOString() : null,
+      loopAlert: null,
       createdAt: scope.createdAt.toISOString(),
       updatedAt: scope.updatedAt.toISOString(),
     });
+  }
+
+  const telemetry = await loadAgentTelemetry({
+    manager,
+    patShield: params.patShield,
+    agents: items.map((item) => {
+      const agent = userById.get(item.agentId);
+      return { id: item.agentId, lastActive: agent?.lastActive ?? null };
+    }),
+    now: params.now,
+  });
+  for (const item of items) {
+    const entry = telemetry.get(item.agentId);
+    if (entry !== undefined) {
+      item.lastSeenAt = entry.lastSeenAt;
+      item.loopAlert = entry.loopAlert;
+    }
   }
 
   return items;
@@ -163,6 +188,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly policyStore: ProjectAccessPolicyStore,
+    private readonly patShield: PatRedisShieldService,
   ) {
     super();
   }
@@ -204,16 +230,27 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
       now,
     });
 
-    return {
-      kind: 'ok',
-      items: agents.map((agent) =>
-        toMyAiAgentResponse(
-          agent,
-          counts.get(agent.id) ?? 0,
-          activePats.get(agent.id) ?? 0,
-        ),
+    const items = agents.map((agent) =>
+      toMyAiAgentResponse(
+        agent,
+        counts.get(agent.id) ?? 0,
+        activePats.get(agent.id) ?? 0,
       ),
-    };
+    );
+    const telemetry = await loadAgentTelemetry({
+      manager: this.dataSource.manager,
+      patShield: this.patShield,
+      agents,
+      now,
+    });
+    for (const item of items) {
+      const entry = telemetry.get(item.id);
+      if (entry !== undefined) {
+        item.lastSeenAt = entry.lastSeenAt;
+        item.loopAlert = entry.loopAlert;
+      }
+    }
+    return { kind: 'ok', items };
   }
 
   async createOwnedAgent(params: {
@@ -328,7 +365,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
     isActive?: boolean;
     now: Date;
   }): Promise<UpdateOwnedAiAgentOutcome> {
-    return runTransactionWithRetry(
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<UpdateOwnedAiAgentOutcome> => {
         const owner = await manager.findOne(User, {
@@ -406,6 +443,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           ),
       },
     );
+    if (outcome.kind === 'updated' && params.isActive === false) {
+      await this.patShield.evictAgentCache(params.agentId);
+    }
+    return outcome;
   }
 
   async loadOwnedAgentScopeContext(params: {
@@ -497,7 +538,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
     resolver: ProjectAccessResolver;
     now: Date;
   }): Promise<UpsertOwnedAgentProjectScopeOutcome> {
-    return runTransactionWithRetry(
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<UpsertOwnedAgentProjectScopeOutcome> => {
         const owner = await manager.findOne(User, {
@@ -630,6 +671,10 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           ),
       },
     );
+    if (outcome.kind === 'ok') {
+      await this.patShield.evictAgentCache(params.agentId);
+    }
+    return outcome;
   }
 
   async disableOwnedAgentProjectScope(params: {
@@ -639,7 +684,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
     resolver: ProjectAccessResolver;
     now: Date;
   }): Promise<DisableOwnedAgentProjectScopeOutcome> {
-    return runTransactionWithRetry(
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<DisableOwnedAgentProjectScopeOutcome> => {
         const owner = await manager.findOne(User, {
@@ -743,12 +788,17 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           ),
       },
     );
+    if (outcome.kind === 'ok') {
+      await this.patShield.evictAgentCache(params.agentId);
+    }
+    return outcome;
   }
 
   async listProjectAiAgents(params: {
     workspaceId: string;
     projectId: string;
     includeOwnerEmail: boolean;
+    now: Date;
   }): Promise<ProjectAiAgentListResponse> {
     const manager = this.dataSource.manager;
 
@@ -780,6 +830,8 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
         projectId: params.projectId,
         scopes,
         includeOwnerEmail: params.includeOwnerEmail,
+        patShield: this.patShield,
+        now: params.now,
       },
     );
 
@@ -796,7 +848,7 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
     resolver: ProjectAccessResolver;
     now: Date;
   }): Promise<SetProjectAiAgentBlockedOutcome> {
-    return runTransactionWithRetry(
+    const outcome = await runTransactionWithRetry(
       this.dataSource,
       async (manager): Promise<SetProjectAiAgentBlockedOutcome> => {
         const locked = await lockProjectForActor(manager, params.resolver, {
@@ -881,6 +933,8 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
             projectId: params.projectId,
             scopes: [scope],
             includeOwnerEmail: params.includeOwnerEmail,
+            patShield: this.patShield,
+            now: params.now,
           },
         );
         if (!item) {
@@ -897,5 +951,9 @@ export class TypeOrmAiAgentsRepository extends AiAgentsRepository {
           ),
       },
     );
+    if (outcome.kind === 'ok') {
+      await this.patShield.evictAgentCache(params.agentId);
+    }
+    return outcome;
   }
 }
