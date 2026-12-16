@@ -6,7 +6,7 @@ import { InMemorySlidingWindowLimiter } from './slidingWindowLimiter.js';
 
 describe('actorRateLimitGuard', () => {
   function makeCtx(
-    auth?: { userId: string },
+    auth?: Record<string, unknown>,
     requestId = 'test-req',
   ): ExecutionContext {
     return {
@@ -156,6 +156,58 @@ describe('actorRateLimitGuard', () => {
       expect(warnSpy).toHaveBeenCalledWith(
         'custom.rate_limited uid=u-1 req=custom-req',
       );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('TC11: keys agent PAT requests by pat:<patId>, isolating owner and sibling PAT buckets and logging attribution', () => {
+    const warnSpy = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    const limiter = new InMemorySlidingWindowLimiter({
+      limit: 1,
+      windowMs: 600_000,
+    });
+    const clock = new FakeClock();
+    const GuardClass = createActorRateLimitGuard({
+      limiterToken: 'TEST_LIMITER',
+      messageKey: 'errors:tooManyUsersCreatedLater',
+      logLabel: 'test.rate_limited',
+    });
+    const guard = new GuardClass(limiter, clock);
+    const humanAuth = {
+      actorKind: 'human',
+      userId: 'owner-1',
+      ownerUserId: null,
+      patId: null,
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+    const pat1Auth = {
+      actorKind: 'agent',
+      userId: 'agent-1',
+      ownerUserId: 'owner-1',
+      patId: 'pat-1',
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+    const pat2Auth = { ...pat1Auth, patId: 'pat-2' };
+
+    try {
+      expect(guard.canActivate(makeCtx(pat1Auth))).toBe(true);
+      expect(() => guard.canActivate(makeCtx(pat1Auth, 'req-1'))).toThrowError(
+        expect.objectContaining({
+          status: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'TOO_MANY_ATTEMPTS',
+        }),
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        'test.rate_limited userId=owner-1 agentUserId=agent-1 patId=pat-1 requestId=req-1',
+      );
+
+      expect(guard.canActivate(makeCtx(humanAuth))).toBe(true);
+      expect(guard.canActivate(makeCtx(pat2Auth))).toBe(true);
     } finally {
       warnSpy.mockRestore();
     }

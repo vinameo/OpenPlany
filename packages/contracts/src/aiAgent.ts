@@ -263,6 +263,7 @@ export interface AdminAiAgentListQuery {
   search?: string;
   status?: AdminAiAgentStatusFilter;
   page?: number;
+  looping?: boolean;
 }
 
 export interface UpdateAdminAiAgentStatusRequest {
@@ -287,4 +288,5 @@ export interface AdminAiAgentListResponse {
   total: number;
   page: number;
   pageSize: number;
+  loopingCount: number;
 }

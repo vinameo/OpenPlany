@@ -93,11 +93,16 @@ export function AgentProjectScopesPanel({
         }),
         undoLabel: t("aiAgent:undo.action"),
         onUndo: async () => {
-          await upsertMutation.mutateAsync({
-            agentId: agent.id,
-            projectId: item.projectId,
-            scopedRole: previousRole,
-          });
+          try {
+            await upsertMutation.mutateAsync({
+              agentId: agent.id,
+              projectId: item.projectId,
+              scopedRole: previousRole,
+            });
+          } catch (err: unknown) {
+            setScopeError(mapAiAgentMutationError(err, t).message);
+            throw err;
+          }
         },
       });
     } catch (err: unknown) {
@@ -132,11 +137,16 @@ export function AgentProjectScopesPanel({
         }),
         undoLabel: t("aiAgent:undo.action"),
         onUndo: async () => {
-          await upsertMutation.mutateAsync({
-            agentId: agent.id,
-            projectId: item.projectId,
-            scopedRole: previousRole,
-          });
+          try {
+            await upsertMutation.mutateAsync({
+              agentId: agent.id,
+              projectId: item.projectId,
+              scopedRole: previousRole,
+            });
+          } catch (err: unknown) {
+            setScopeError(mapAiAgentMutationError(err, t).message);
+            throw err;
+          }
         },
       });
     } catch (err: unknown) {
@@ -284,6 +294,10 @@ export function AgentProjectScopesPanel({
                       <Button
                         size="xs"
                         disabled={isPending}
+                        aria-label={t("aiAgent:personal.projectsAddAriaLabel", {
+                          handle: agent.handle,
+                          project: item.projectIdentifier,
+                        })}
                         onClick={() => void handleAdd(item)}
                       >
                         {t("aiAgent:personal.projectsAddButton")}

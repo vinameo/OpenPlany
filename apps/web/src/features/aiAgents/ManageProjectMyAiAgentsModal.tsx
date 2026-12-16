@@ -88,6 +88,7 @@ function ManageAgentRow({
   );
 
   const [draftRole, setDraftRole] = useState<ProjectRole | null>(null);
+  const [previousScopeKey, setPreviousScopeKey] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
 
   const fallbackScopeItem = ownerScopesQuery.data?.items.find(
@@ -106,6 +107,12 @@ function ManageAgentRow({
   const selectedRole = draftRole ?? resolvedRole;
 
   const isScoped = effectiveScope !== null;
+  const scopedRole = effectiveScope?.scopedRole ?? null;
+  const scopeKey = `${isScoped}:${scopedRole ?? ""}`;
+  if (previousScopeKey !== scopeKey) {
+    setPreviousScopeKey(scopeKey);
+    setDraftRole(null);
+  }
   const isBlocked =
     effectiveScope !== null && effectiveScope.blockedAt !== null;
   const isClamped =

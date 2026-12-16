@@ -18,6 +18,8 @@ import {
   suggestAiAgentHandleFromDisplayName,
   suggestAiAgentHandlePrefix,
   validateAiAgentHandle,
+  type AdminAiAgentListQuery,
+  type AdminAiAgentListResponse,
 } from "./aiAgent.js";
 import type { ProjectRolePermissions } from "./projectPermissions.js";
 import { DEFAULT_PROJECT_ACCESS_POLICIES } from "./testing.js";
@@ -66,6 +68,65 @@ describe("aiAgent contracts (TC01–TC08)", () => {
 
     expect(en.aiAgent["errors.deactivatedByAdmin"]).toBe(
       "This AI agent was deactivated by an Instance admin. Only an Instance admin can reactivate it.",
+    );
+  });
+
+  it("TC02/TC03: defines cross-page admin looping query/response fields and bilingual looping error copy", () => {
+    const query: AdminAiAgentListQuery = {
+      looping: true,
+    };
+    const response: AdminAiAgentListResponse = {
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 50,
+      loopingCount: 0,
+    };
+    expect(query.looping).toBe(true);
+    expect(response.loopingCount).toBe(0);
+    expect(en.aiAgent["errors.loopingFilterInvalid"]).toBeTypeOf("string");
+    expect(vi.aiAgent["errors.loopingFilterInvalid"]).toBeTypeOf("string");
+  });
+
+  it("TC12/TC13: en/vi AI agent copy parity for roles, Undo Toast, and projectsAddAriaLabel", () => {
+    const keys = [
+      "roleOption.viewer",
+      "roleOption.commenter",
+      "roleOption.contributor",
+      "roleOption.admin",
+      "undo.action",
+      "toast.paused",
+      "toast.resumed",
+      "toast.scopeAdded",
+      "toast.scopeRoleUpdated",
+      "toast.scopeRemoved",
+      "personal.projectsAddAriaLabel",
+    ] as const;
+    const placeholdersOf = (text: string) =>
+      (text.match(/\{\{([^}]+)\}\}/g) ?? [])
+        .map((match) => match.slice(2, -2).trim())
+        .sort();
+
+    for (const key of keys) {
+      const enText = en.aiAgent[key];
+      const viText = vi.aiAgent[key];
+      expect(enText, `en catalog must define aiAgent:${key}`).toBeTypeOf(
+        "string",
+      );
+      expect(viText, `vi catalog must define aiAgent:${key}`).toBeTypeOf(
+        "string",
+      );
+      expect(
+        placeholdersOf(viText),
+        `placeholder parity for aiAgent:${key}`,
+      ).toEqual(placeholdersOf(enText));
+    }
+
+    expect(en.aiAgent["personal.projectsAddAriaLabel"]).toBe(
+      "Add @{{handle}} to {{project}}",
+    );
+    expect(vi.aiAgent["personal.projectsAddAriaLabel"]).toBe(
+      "Thêm @{{handle}} vào {{project}}",
     );
   });
 

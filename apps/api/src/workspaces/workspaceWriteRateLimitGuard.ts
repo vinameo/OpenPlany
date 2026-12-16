@@ -9,7 +9,11 @@ import {
 import { ModuleRef, Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { Clock } from '../auth/clock.js';
-import { accessActorId } from '../auth/requestAuth.js';
+import {
+  accessActorId,
+  agentUserIdOf,
+  rateLimitActorKey,
+} from '../auth/requestAuth.js';
 import { ApiException } from '../common/apiException.js';
 import { SlidingWindowLimiter } from '../common/slidingWindowLimiter.js';
 import { WRITE_LIMIT_KEY, type WriteLimit } from '../common/writeLimit.js';
@@ -36,6 +40,10 @@ export class WorkspaceWriteRateLimitGuard implements CanActivate {
       });
     }
     const userId = accessActorId(auth);
+    const rateLimitKey = rateLimitActorKey(auth);
+    const agentUserId = agentUserIdOf(auth);
+    const patId =
+      agentUserId === undefined ? undefined : (auth.patId ?? undefined);
 
     const writeLimit = this.reflector.get<WriteLimit | undefined>(
       WRITE_LIMIT_KEY,
@@ -50,15 +58,18 @@ export class WorkspaceWriteRateLimitGuard implements CanActivate {
       key: 'errors:tooManyWorkspaceWrites',
     };
 
-    const decision = limiter.hit(userId, this.clock.now());
+    const decision = limiter.hit(rateLimitKey, this.clock.now());
     if (!decision.allowed) {
       const shouldLog =
         !writeLimit?.logOncePerWindow || decision.firstBlockInWindow;
       if (shouldLog) {
         const eventName =
           writeLimit?.logEvent ?? 'workspace.write.rate_limited';
+        const agentFields =
+          (agentUserId === undefined ? '' : ` agentUserId=${agentUserId}`) +
+          (patId === undefined ? '' : ` patId=${patId}`);
         this.logger.warn(
-          `${eventName} userId=${userId} bucket=${bucket} requestId=${request.requestId ?? ''}`,
+          `${eventName} userId=${userId}${agentFields} bucket=${bucket} requestId=${request.requestId ?? ''}`,
         );
       }
       throw new ApiException(

@@ -1,6 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { Brackets, type DataSource, In, IsNull } from 'typeorm';
+import {
+  Brackets,
+  type DataSource,
+  type EntityManager,
+  In,
+  IsNull,
+  MoreThan,
+  type SelectQueryBuilder,
+} from 'typeorm';
 import {
   ADMIN_USERS_PAGE_SIZE,
   adminUserSearchTerms,
@@ -10,6 +18,7 @@ import {
 } from '@repo/contracts';
 import { loadAgentTelemetry } from '../../../aiAgents/agentTelemetry.js';
 import { countEnabledProjectsForAgents } from '../../../aiAgents/countEnabledAgentProjects.js';
+import { PersonalAccessToken } from '../../../aiAgents/entities/personalAccessToken.entity.js';
 import { PatRedisShieldService } from '../../../aiAgents/patRedisShield.service.js';
 import { User } from '../../../auth/entities/user.entity.js';
 import { containsIgnoringCaseAndAccentsSql } from '../../../database/findOperators.js';
@@ -19,6 +28,47 @@ import {
   AdminAiAgentsRepository,
   type UpdateAdminAiAgentStatusOutcome,
 } from './adminAiAgents.repository.js';
+
+function createAdminAgentsBaseQuery(
+  manager: EntityManager,
+  query: AdminAiAgentListQuery,
+): SelectQueryBuilder<User> {
+  const qb = manager
+    .createQueryBuilder(User, 'agent')
+    .innerJoin(User, 'owner', 'owner.id = agent.ownerUserId')
+    .where({
+      isBot: true,
+      maskedAt: IsNull(),
+    });
+
+  if (query.status === 'active') {
+    qb.andWhere({ isActive: true });
+  } else if (query.status === 'inactive') {
+    qb.andWhere({ isActive: false });
+  }
+
+  adminUserSearchTerms(query.search).forEach((term, index) => {
+    const normalizedTerm = term.startsWith('@') ? term.slice(1) : term;
+    if (!normalizedTerm) return;
+    const paramName = `admin_agent_term_${index}`;
+    qb.andWhere(
+      new Brackets((sub) => {
+        sub
+          .where(containsIgnoringCaseAndAccentsSql('agent.username', paramName))
+          .orWhere(
+            containsIgnoringCaseAndAccentsSql('agent.displayName', paramName),
+          )
+          .orWhere(
+            containsIgnoringCaseAndAccentsSql('owner.displayName', paramName),
+          )
+          .orWhere(containsIgnoringCaseAndAccentsSql('owner.email', paramName));
+      }),
+      { [paramName]: normalizedTerm },
+    );
+  });
+
+  return qb;
+}
 
 function toAdminAiAgentResponse(
   agent: User,
@@ -66,45 +116,28 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
     const manager = this.dataSource.manager;
     const page = Math.max(1, query.page ?? 1);
     const skip = (page - 1) * ADMIN_USERS_PAGE_SIZE;
+    const loopingAgentIds = await this.resolveLoopingAgentIds(now);
+    const loopingCount =
+      loopingAgentIds.length === 0
+        ? 0
+        : await createAdminAgentsBaseQuery(manager, query)
+            .andWhere('agent.id IN (:...loopingAgentIds)', { loopingAgentIds })
+            .getCount();
 
-    const qb = manager
-      .createQueryBuilder(User, 'agent')
-      .innerJoin(User, 'owner', 'owner.id = agent.ownerUserId')
-      .where({
-        isBot: true,
-        maskedAt: IsNull(),
-      });
-
-    if (query.status === 'active') {
-      qb.andWhere({ isActive: true });
-    } else if (query.status === 'inactive') {
-      qb.andWhere({ isActive: false });
+    if (query.looping === true && loopingAgentIds.length === 0) {
+      return {
+        items: [],
+        total: 0,
+        page,
+        pageSize: ADMIN_USERS_PAGE_SIZE,
+        loopingCount: 0,
+      };
     }
 
-    adminUserSearchTerms(query.search).forEach((term, index) => {
-      const normalizedTerm = term.startsWith('@') ? term.slice(1) : term;
-      if (!normalizedTerm) return;
-      const paramName = `admin_agent_term_${index}`;
-      qb.andWhere(
-        new Brackets((sub) => {
-          sub
-            .where(
-              containsIgnoringCaseAndAccentsSql('agent.username', paramName),
-            )
-            .orWhere(
-              containsIgnoringCaseAndAccentsSql('agent.displayName', paramName),
-            )
-            .orWhere(
-              containsIgnoringCaseAndAccentsSql('owner.displayName', paramName),
-            )
-            .orWhere(
-              containsIgnoringCaseAndAccentsSql('owner.email', paramName),
-            );
-        }),
-        { [paramName]: normalizedTerm },
-      );
-    });
-
+    const qb = createAdminAgentsBaseQuery(manager, query);
+    if (query.looping === true) {
+      qb.andWhere('agent.id IN (:...loopingAgentIds)', { loopingAgentIds });
+    }
     qb.orderBy('agent.createdAt', 'DESC')
       .addOrderBy('agent.id', 'DESC')
       .skip(skip)
@@ -117,6 +150,7 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
         total,
         page,
         pageSize: ADMIN_USERS_PAGE_SIZE,
+        loopingCount,
       };
     }
 
@@ -163,7 +197,22 @@ export class TypeOrmAdminAiAgentsRepository extends AdminAiAgentsRepository {
       total,
       page,
       pageSize: ADMIN_USERS_PAGE_SIZE,
+      loopingCount,
     };
+  }
+
+  private async resolveLoopingAgentIds(now: Date): Promise<string[]> {
+    const trippedPatIds = await this.patShield.getActiveTrippedPatIds(now);
+    if (trippedPatIds.length === 0) return [];
+    const pats = await this.dataSource.manager.find(PersonalAccessToken, {
+      where: {
+        id: In(trippedPatIds),
+        revokedAt: IsNull(),
+        expiresAt: MoreThan(now),
+      },
+      select: { id: true, agentUserId: true },
+    });
+    return Array.from(new Set(pats.map((pat) => pat.agentUserId)));
   }
 
   async updateStatus(params: {

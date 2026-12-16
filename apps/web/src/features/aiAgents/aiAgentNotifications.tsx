@@ -3,6 +3,8 @@ import { AiAgentUndoToast } from "./AiAgentUndoToast";
 
 export const AI_AGENT_UNDO_NOTIFICATION_ID = "ai-agent-undo";
 
+let undoNotificationSeq = 0;
+
 export interface AiAgentUndoNotificationOptions {
   message: string;
   undoLabel: string;
@@ -30,6 +32,7 @@ export function showAiAgentUndoNotification({
     autoClose: 4500,
     message: (
       <AiAgentUndoToast
+        key={++undoNotificationSeq}
         message={message}
         undoLabel={undoLabel}
         onUndo={onUndo}

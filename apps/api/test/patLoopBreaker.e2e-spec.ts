@@ -181,6 +181,11 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
     const lastTripTtl = await redis.ttl(`e2e:pat:last_trip:${pat.patId}`);
     expect(lastTripTtl).toBeGreaterThan(0);
     expect(lastTripTtl).toBeLessThanOrEqual(86_400);
+    const indexedScore = await redis.zscore('e2e:pat:idx:tripped', pat.patId);
+    expect(indexedScore).not.toBeNull();
+    const indexTtl = await redis.ttl('e2e:pat:idx:tripped');
+    expect(indexTtl).toBeGreaterThan(0);
+    expect(indexTtl).toBeLessThanOrEqual(86_400);
 
     const blocked = await http()
       .get(`/api/workspaces/${slug}/projects/${identifier}`)
@@ -212,6 +217,7 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
         .send({})
         .expect(400);
     }
+    expect(await redis.zscore('e2e:pat:idx:tripped', pat.patId)).not.toBeNull();
 
     const adminEmail = `loop-admin-${randomUUID().slice(0, 8)}@openplany.dev`;
     await createUser(e2e, adminEmail, { is_superuser: true });
@@ -255,6 +261,7 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
       .get('/api/admin/ai-agents')
       .set('Cookie', adminCookie)
       .expect(200);
+    expect(admin.body.loopingCount).toBe(1);
     const adminItem = (
       admin.body.items as {
         id: string;
@@ -271,6 +278,15 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
       .set('Cookie', ownerCookie)
       .set('Origin', ORIGIN)
       .expect(200);
+
+    // TC05: 0ms eviction clears every PAT shield key and the tripped index.
+    expect(await redis.get(`e2e:pat:tripped:${pat.patId}`)).toBeNull();
+    expect(await redis.get(`e2e:pat:last_trip:${pat.patId}`)).toBeNull();
+    expect(await redis.zscore('e2e:pat:idx:tripped', pat.patId)).toBeNull();
+    await http()
+      .get(`/api/workspaces/${slug}/projects/${identifier}`)
+      .set('Authorization', auth)
+      .expect(401);
 
     // 0ms: the very next list call already shows loopAlert cleared.
     const personalAfter = await http()
@@ -289,13 +305,14 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
       .get('/api/admin/ai-agents')
       .set('Cookie', adminCookie)
       .expect(200);
+    expect(adminAfter.body.loopingCount).toBe(0);
     const adminAfterItem = (
       adminAfter.body.items as { id: string; loopAlert: unknown }[]
     ).find((item) => item.id === agentId);
     expect(adminAfterItem!.loopAlert).toBeNull();
   });
 
-  it('TC12: deactivating the looping agent clears loopAlert at 0ms on admin and owner lists', async () => {
+  it('TC12 / TC05: deactivating the looping agent clears loopAlert and the tripped index at 0ms on admin and owner lists', async () => {
     const { ownerCookie, slug, projects, agentId, pat } =
       await setupProjectWithAgent({ handle: 'loop.coder-2' });
     const identifier = projects[0]!.identifier;
@@ -309,6 +326,7 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
         .expect(400);
     }
     expect(await redis.get(`e2e:pat:last_trip:${pat.patId}`)).not.toBeNull();
+    expect(await redis.zscore('e2e:pat:idx:tripped', pat.patId)).not.toBeNull();
 
     const adminEmail = `loop-admin-${randomUUID().slice(0, 8)}@openplany.dev`;
     await createUser(e2e, adminEmail, { is_superuser: true });
@@ -321,10 +339,19 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
       .send({ isActive: false })
       .expect(200);
 
+    expect(await redis.get(`e2e:pat:tripped:${pat.patId}`)).toBeNull();
+    expect(await redis.get(`e2e:pat:last_trip:${pat.patId}`)).toBeNull();
+    expect(await redis.zscore('e2e:pat:idx:tripped', pat.patId)).toBeNull();
+    await http()
+      .get(`/api/workspaces/${slug}/projects/${identifier}`)
+      .set('Authorization', auth)
+      .expect(401);
+
     const adminAfter = await http()
       .get('/api/admin/ai-agents')
       .set('Cookie', adminCookie)
       .expect(200);
+    expect(adminAfter.body.loopingCount).toBe(0);
     const adminItem = (
       adminAfter.body.items as { id: string; loopAlert: unknown }[]
     ).find((item) => item.id === agentId);
@@ -335,6 +362,169 @@ describe('PAT error-loop circuit breaker and telemetry (TC11–TC13)', () => {
       .set('Cookie', ownerCookie)
       .expect(200);
     expect(personalAfter.body.items[0].loopAlert).toBeNull();
+  });
+
+  it('TC02: cross-page looping filter and faceted loopingCount across a multi-page directory', async () => {
+    const { ownerId, slug, projects, agentId, pat } =
+      await setupProjectWithAgent({ handle: 'owner.oldest-bot' });
+    const identifier = projects[0]!.identifier;
+    const auth = `Bearer ${pat.rawToken}`;
+
+    for (let i = 1; i <= 6; i++) {
+      await http()
+        .post(workItemsPath(slug, identifier))
+        .set('Authorization', auth)
+        .send({})
+        .expect(400);
+    }
+
+    // Push the looping agent to the last page (page 2+) and add enough bots to
+    // make the directory span multiple pages of ADMIN_USERS_PAGE_SIZE (50).
+    await e2e.dataSource.query(
+      `UPDATE users SET created_at = $1 WHERE id = $2`,
+      [new Date('2025-01-01T00:00:00.000Z'), agentId],
+    );
+    for (let i = 0; i < 51; i++) {
+      await createUser(e2e, null, {
+        is_bot: true,
+        owner_user_id: ownerId,
+        username: `fill.coder-${i}`,
+        display: `Filler Coder ${i}`,
+        created_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000),
+      });
+    }
+
+    const adminEmail = `loop-admin-${randomUUID().slice(0, 8)}@openplany.dev`;
+    await createUser(e2e, adminEmail, { is_superuser: true });
+    const adminCookie = await signInCookie(e2e, adminEmail);
+
+    const pageOne = await http()
+      .get('/api/admin/ai-agents?page=1')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(pageOne.body.items).toHaveLength(50);
+    expect(pageOne.body.total).toBe(52);
+    expect(pageOne.body.loopingCount).toBe(1);
+    expect(
+      (pageOne.body.items as { id: string }[]).some(
+        (item) => item.id === agentId,
+      ),
+    ).toBe(false);
+
+    const looping = await http()
+      .get('/api/admin/ai-agents?looping=true&page=1')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(looping.body.total).toBe(1);
+    expect(looping.body.loopingCount).toBe(1);
+    expect(looping.body.items).toHaveLength(1);
+    expect(looping.body.items[0]).toMatchObject({
+      id: agentId,
+      handle: 'owner.oldest-bot',
+    });
+    expect(looping.body.items[0].loopAlert).not.toBeNull();
+
+    const noMatch = await http()
+      .get('/api/admin/ai-agents?search=nonexistent&page=1')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(noMatch.body.total).toBe(0);
+    expect(noMatch.body.loopingCount).toBe(0);
+    expect(noMatch.body.items).toEqual([]);
+  });
+
+  it('TC03: accepts true/1/false/0/omitted looping boundaries and rejects malformed values with 400 VALIDATION_ERROR', async () => {
+    const adminEmail = `loop-admin-${randomUUID().slice(0, 8)}@openplany.dev`;
+    await createUser(e2e, adminEmail, { is_superuser: true });
+    const adminCookie = await signInCookie(e2e, adminEmail);
+
+    for (const value of ['true', '1']) {
+      const res = await http()
+        .get(`/api/admin/ai-agents?looping=${value}`)
+        .set('Cookie', adminCookie)
+        .expect(200);
+      expect(res.body.loopingCount).toBe(0);
+      expect(res.body.items).toEqual([]);
+    }
+
+    for (const value of ['false', '0']) {
+      const res = await http()
+        .get(`/api/admin/ai-agents?looping=${value}`)
+        .set('Cookie', adminCookie)
+        .expect(200);
+      expect(res.body.loopingCount).toBe(0);
+    }
+    await http()
+      .get('/api/admin/ai-agents')
+      .set('Cookie', adminCookie)
+      .expect(200);
+
+    for (const value of ['yes', '2', 'truee']) {
+      const res = await http()
+        .get(`/api/admin/ai-agents?looping=${value}`)
+        .set('Cookie', adminCookie)
+        .expect(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+      expect(res.body.fields?.looping).toBeTypeOf('string');
+    }
+  });
+
+  it('TC06: prunes expired tripped entries with zero SCAN calls and degrades safely when Redis fails', async () => {
+    const { slug, projects, agentId, pat } = await setupProjectWithAgent();
+    const identifier = projects[0]!.identifier;
+    const auth = `Bearer ${pat.rawToken}`;
+    for (let i = 1; i <= 6; i++) {
+      await http()
+        .post(workItemsPath(slug, identifier))
+        .set('Authorization', auth)
+        .send({})
+        .expect(400);
+    }
+    const expiredId = '00000000-0000-4000-8000-000000000001';
+    await redis.zadd('e2e:pat:idx:tripped', Date.now() - 60_000, expiredId);
+
+    const adminEmail = `loop-admin-${randomUUID().slice(0, 8)}@openplany.dev`;
+    await createUser(e2e, adminEmail, { is_superuser: true });
+    const adminCookie = await signInCookie(e2e, adminEmail);
+
+    const scanSpy = vi.spyOn(redis, 'scan');
+    try {
+      const healthy = await http()
+        .get('/api/admin/ai-agents?looping=true')
+        .set('Cookie', adminCookie)
+        .expect(200);
+      expect(healthy.body.loopingCount).toBe(1);
+      expect(healthy.body.total).toBe(1);
+      expect(healthy.body.items[0].id).toBe(agentId);
+      expect(await redis.zscore('e2e:pat:idx:tripped', expiredId)).toBeNull();
+      expect(
+        await redis.zscore('e2e:pat:idx:tripped', pat.patId),
+      ).not.toBeNull();
+      expect(scanSpy).not.toHaveBeenCalled();
+    } finally {
+      scanSpy.mockRestore();
+    }
+
+    const zrangeSpy = vi
+      .spyOn(redis, 'zrange')
+      .mockRejectedValue(new Error('ECONNRESET'));
+    try {
+      const degraded = await http()
+        .get('/api/admin/ai-agents?looping=true')
+        .set('Cookie', adminCookie)
+        .expect(200);
+      expect(degraded.body.loopingCount).toBe(0);
+      expect(degraded.body.total).toBe(0);
+      expect(degraded.body.items).toEqual([]);
+
+      const unfiltered = await http()
+        .get('/api/admin/ai-agents')
+        .set('Cookie', adminCookie)
+        .expect(200);
+      expect(unfiltered.body.loopingCount).toBe(0);
+    } finally {
+      zrangeSpy.mockRestore();
+    }
   });
 
   it('TC13: route-template normalization groups 5 distinct URLs under one bounded key, and 3 400 + 3 409 do not false-trip', async () => {
