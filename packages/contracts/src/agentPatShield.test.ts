@@ -120,4 +120,17 @@ describe("agentPatShield contracts (T01: TC01)", () => {
       "AI Agent đang bị kẹt vòng lặp gọi lỗi",
     );
   });
+
+  it("TC13: operationalAttentionTooltip describes only loop-check attention in en and vi", () => {
+    const enText = (en.agentPat as Record<string, string>)[
+      "loopAlert.operationalAttentionTooltip"
+    ];
+    const viText = (vi.agentPat as Record<string, string>)[
+      "loopAlert.operationalAttentionTooltip"
+    ];
+    expect(enText).toBe("AI agents that need a loop check");
+    expect(viText).toBe("Số AI Agent cần kiểm tra vòng lặp");
+    expect(enText?.toLowerCase()).not.toContain("paused");
+    expect(viText?.toLowerCase()).not.toContain("tạm dừng");
+  });
 });

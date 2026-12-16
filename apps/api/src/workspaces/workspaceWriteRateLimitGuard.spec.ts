@@ -285,6 +285,69 @@ describe('WorkspaceWriteRateLimitGuard', () => {
     warnSpy.mockRestore();
   });
 
+  it('TC11: keys agent PAT requests by pat:<patId> so an exhausted PAT leaves the sponsor cookie bucket and sibling PAT untouched', () => {
+    const limiter = new InMemorySlidingWindowLimiter({
+      limit: 2,
+      windowMs: 600_000,
+    });
+    const clock = new FakeClock();
+    const guard = defaultGuard(limiter, clock);
+    const warnSpy = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
+    const humanAuth = {
+      actorKind: 'human',
+      userId: 'owner-1',
+      ownerUserId: null,
+      patId: null,
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+    const pat1Auth = {
+      actorKind: 'agent',
+      userId: 'agent-1',
+      ownerUserId: 'owner-1',
+      patId: 'pat-1',
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+    const pat2Auth = { ...pat1Auth, patId: 'pat-2' };
+
+    function makeCtx(
+      auth: typeof humanAuth | typeof pat1Auth,
+    ): ExecutionContext {
+      return {
+        getHandler: () => () => {},
+        switchToHttp: () => ({
+          getRequest: () => ({ auth, requestId: 'test-req' }),
+        }),
+      } as unknown as ExecutionContext;
+    }
+
+    try {
+      expect(guard.canActivate(makeCtx(pat1Auth))).toBe(true);
+      expect(guard.canActivate(makeCtx(pat1Auth))).toBe(true);
+      expect(() => guard.canActivate(makeCtx(pat1Auth))).toThrowError(
+        expect.objectContaining({
+          status: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'TOO_MANY_ATTEMPTS',
+        }),
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        'workspace.write.rate_limited userId=owner-1 agentUserId=agent-1 patId=pat-1 bucket=workspace_write requestId=test-req',
+      );
+
+      // Neither the sponsoring employee's cookie bucket nor a sibling PAT
+      // bucket has consumed any of pat-1's hits.
+      expect(guard.canActivate(makeCtx(humanAuth))).toBe(true);
+      expect(guard.canActivate(makeCtx(humanAuth))).toBe(true);
+      expect(guard.canActivate(makeCtx(pat2Auth))).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('fails with the bucket named when a writeLimit has no limiter provider', () => {
     const limiter = new InMemorySlidingWindowLimiter({
       limit: 1,

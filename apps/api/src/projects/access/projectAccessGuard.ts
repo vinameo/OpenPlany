@@ -13,7 +13,12 @@ import type { Request } from 'express';
 import { Clock } from '../../auth/clock.js';
 import { ApiException } from '../../common/apiException.js';
 import { SlidingWindowLimiter } from '../../common/slidingWindowLimiter.js';
-import { accessActorId, agentUserIdOf } from '../../auth/requestAuth.js';
+import {
+  accessActorId,
+  agentUserIdOf,
+  rateLimitActorKey,
+  type RequestAuth,
+} from '../../auth/requestAuth.js';
 import { ProjectEvents } from '../events/projectEvents.js';
 import {
   PROJECT_LOOKUP_ALERT_LIMITER,
@@ -84,7 +89,12 @@ export class ProjectAccessGuard implements CanActivate {
       return true;
     }
 
-    await this.throttleFailedLookup(workspace.id, userId, request.requestId);
+    await this.throttleFailedLookup(
+      workspace.id,
+      userId,
+      auth,
+      request.requestId,
+    );
 
     if (lookup.kind === 'forbidden') {
       await this.events.accessDenied({
@@ -109,14 +119,25 @@ export class ProjectAccessGuard implements CanActivate {
   private async throttleFailedLookup(
     workspaceId: string,
     userId: string,
+    auth: RequestAuth,
     requestId: string | undefined,
   ): Promise<void> {
+    const rateLimitKey = rateLimitActorKey(auth);
+    const agentUserId = agentUserIdOf(auth);
+    const patId =
+      agentUserId === undefined ? undefined : (auth.patId ?? undefined);
     const now = this.clock.now();
-    const decision = this.limiter.hit(userId, now);
+    const decision = this.limiter.hit(rateLimitKey, now);
     if (decision.allowed) return;
 
-    if (this.alertLimiter.hit(userId, now).allowed) {
-      await this.events.lookupRateLimited({ workspaceId, userId, requestId });
+    if (this.alertLimiter.hit(rateLimitKey, now).allowed) {
+      await this.events.lookupRateLimited({
+        workspaceId,
+        userId,
+        ...(agentUserId === undefined ? {} : { agentUserId }),
+        ...(patId === undefined ? {} : { patId }),
+        requestId,
+      });
     }
     throw new ApiException(
       HttpStatus.TOO_MANY_REQUESTS,

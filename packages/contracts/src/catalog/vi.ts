@@ -1019,6 +1019,7 @@ export const vi: TranslatedCatalog = {
     "personal.projectsAddButton": "Thêm dự án",
     "personal.projectsRemoveButton": "Gỡ",
     "personal.projectsRemoveAriaLabel": "Gỡ @{{handle}} khỏi {{project}}",
+    "personal.projectsAddAriaLabel": "Thêm @{{handle}} vào {{project}}",
     "personal.minClampedNote":
       "Vai trò của bạn trong dự án thấp hơn nên AI Agent bị giới hạn ở {{role}}.",
     "personal.blockedNote":
@@ -1162,6 +1163,7 @@ export const vi: TranslatedCatalog = {
       "Từ khoá tìm kiếm không hợp lệ (tối đa {{max}} ký tự)",
     "errors.statusFilterInvalid": "Bộ lọc tình trạng không hợp lệ",
     "errors.pageInvalid": "Số trang không hợp lệ",
+    "errors.loopingFilterInvalid": "Bộ lọc đang lặp lỗi không hợp lệ",
     "errors.genericSave": "Không lưu được thay đổi. Bạn vui lòng thử lại.",
   },
   agentPat: {
@@ -1275,7 +1277,7 @@ export const vi: TranslatedCatalog = {
     "loopAlert.tokenPrefixTooltip":
       "Các ký tự đầu của khoá kết nối đang bị lặp lỗi",
     "loopAlert.operationalAttentionTooltip":
-      "Số AI Agent đang tạm dừng hoặc cần kiểm tra vòng lặp",
+      "Số AI Agent cần kiểm tra vòng lặp",
     "admin.loopingFilter": "Đang lặp lỗi ({{count}})",
     "admin.loopingFilterAriaLabel":
       "Chỉ hiện AI Agent đang lặp lỗi ({{count}})",

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppUiProvider } from "@repo/ui";
-import { Notifications } from "@mantine/notifications";
+import { Notifications, notifications } from "@mantine/notifications";
 import type {
   AdminAgentPatItemResponse,
   AdminAiAgentResponse,
@@ -47,6 +47,7 @@ function renderAdminApp(initialPath: string) {
 
 afterEach(() => {
   cleanup();
+  notifications.clean();
   setLanguage("en");
   vi.unstubAllGlobals();
 });
@@ -577,6 +578,233 @@ describe("AdminAiAgentsPage admin hold — TC12", () => {
     await waitFor(() => {
       expect(screen.queryByText(expectedHold)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("AdminAiAgentsPage cross-page looping filter — TC08/TC09", () => {
+  const adminSession = makeSession({
+    user: { ...makeSession().user, isInstanceAdmin: true },
+  });
+
+  function makeAgent(
+    id: string,
+    handle: string,
+    loopAlert: AdminAiAgentResponse["loopAlert"] = null,
+  ): AdminAiAgentResponse {
+    return {
+      id,
+      handle,
+      displayName: handle,
+      isActive: true,
+      adminDeactivatedAt: null,
+      lastSeenAt: null,
+      loopAlert,
+      enabledProjectCount: 1,
+      owner: {
+        id: "u-owner",
+        displayName: "Binh Tran",
+        email: "binh@openplany.dev",
+        avatarUrl: null,
+        isActive: true,
+      },
+      createdAt: "2026-12-10T00:00:00.000Z",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    };
+  }
+
+  it("TC08: renders cross-page loopingCount, requests looping=true with server rows and Pagination, and emergency-revokes clearing the chip immediately", async () => {
+    const rawToken = `op_pat_${"y".repeat(43)}`;
+    const prefix = rawToken.slice(0, 15);
+    const pageOneItems = [
+      makeAgent("agent-page-one", "pageone.agent"),
+      makeAgent("agent-page-two", "pagetwo.agent"),
+    ];
+    const loopingAlert = {
+      patId: "pat-loop",
+      tokenPrefix: prefix,
+      errorCode: "VALIDATION_ERROR",
+      route: "/workspaces/:slug/projects/:identifier/work-items",
+      trippedAt: "2026-12-15T10:00:00.000Z",
+    };
+    const loopingItems = Array.from({ length: 20 }, (_, index) =>
+      makeAgent(`agent-loop-${index}`, `looping.agent-${index}`, loopingAlert),
+    );
+    let revoked = false;
+    let leakedPat: AdminAgentPatItemResponse = {
+      id: "pat-leak",
+      name: "MacBook Pro M3",
+      tokenPrefix: prefix,
+      handle: "looping.agent-0",
+      owner: {
+        id: "u-owner",
+        displayName: "Binh Tran",
+        email: "binh@openplany.dev",
+        avatarUrl: null,
+        isActive: true,
+      },
+      expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+      lastUsedAt: null,
+      lastUsedIp: null,
+      revokedAt: null,
+      revokeReason: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+
+    const fetchSpy = mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, adminSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, { workspaces: [], lastWorkspaceSlug: null }),
+      "GET /api/admin/ai-agents": () => {
+        const lastInput = String(fetchSpy.mock.calls.at(-1)?.[0] ?? "");
+        const qs = lastInput.includes("?") ? lastInput.split("?")[1] : "";
+        const looping = new URLSearchParams(qs).get("looping") === "true";
+        if (looping) {
+          if (revoked) {
+            return jsonResponse(200, {
+              items: [],
+              total: 0,
+              page: 1,
+              pageSize: 20,
+              loopingCount: 0,
+            });
+          }
+          return jsonResponse(200, {
+            items: loopingItems,
+            total: 25,
+            page: 1,
+            pageSize: 20,
+            loopingCount: 25,
+          });
+        }
+        return jsonResponse(200, {
+          items: pageOneItems,
+          total: 60,
+          page: 1,
+          pageSize: 20,
+          loopingCount: 25,
+        });
+      },
+      "GET /api/admin/ai-agents/tokens": () =>
+        jsonResponse(200, { items: [leakedPat] }),
+      "POST /api/admin/ai-agents/tokens/pat-leak/revoke": () => {
+        revoked = true;
+        leakedPat = {
+          ...leakedPat,
+          revokedAt: new Date().toISOString(),
+          revokeReason: "admin_emergency",
+        };
+        return jsonResponse(200, leakedPat);
+      },
+    });
+
+    const { router, user } = renderAdminApp("/admin/ai-agents");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "AI Agents" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("@pageone.agent")).toBeInTheDocument();
+
+    // The chip shows the server faceted count even though page 1 has no looping row.
+    const loopingChip = screen.getByRole("button", {
+      name: "Show only looping AI agents (25)",
+    });
+    expect(loopingChip).toHaveTextContent("Looping (25)");
+    expect(screen.queryByText("@looping.agent-0")).not.toBeInTheDocument();
+
+    await user.click(loopingChip);
+    await waitFor(() =>
+      expect(router.state.location.search).toContain("looping=1"),
+    );
+    expect(await screen.findByText("@looping.agent-0")).toBeInTheDocument();
+    await waitFor(() => {
+      const lastListCall = fetchSpy.mock.calls
+        .map(([input]) => String(input))
+        .filter((url) => url.startsWith("/api/admin/ai-agents?"))
+        .at(-1);
+      expect(lastListCall).toContain("looping=true");
+    });
+    expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 1–20 of 25")).toBeInTheDocument();
+
+    // Emergency Revoke invalidates aiAgentKeys.adminAll() so both the token
+    // search and the admin directory refetch immediately.
+    const searchInput = screen.getByRole("textbox", {
+      name: "Search AI agents",
+    });
+    await user.click(searchInput);
+    await user.paste(rawToken);
+    expect(await screen.findByText("Leaked key match")).toBeInTheDocument();
+
+    const countCalls = (fragment: string) =>
+      fetchSpy.mock.calls.filter(([input]) => String(input).includes(fragment))
+        .length;
+    const listCallsBefore = countCalls("/api/admin/ai-agents?");
+    const tokenCallsBefore = countCalls("/api/admin/ai-agents/tokens?prefix=");
+
+    await user.click(screen.getByRole("button", { name: "Emergency Revoke" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Emergency Revoke" }),
+    );
+
+    expect(
+      await screen.findByText('Emergency revoked key "MacBook Pro M3"'),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(countCalls("/api/admin/ai-agents/tokens?prefix=")).toBeGreaterThan(
+        tokenCallsBefore,
+      ),
+    );
+    await waitFor(() =>
+      expect(countCalls("/api/admin/ai-agents?")).toBeGreaterThan(
+        listCallsBefore,
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Looping (0)")).toBeInTheDocument(),
+    );
+  });
+
+  it("TC09: renders the accessible error alert for looping=true failures and Try again refetches the filtered query", async () => {
+    let fail = true;
+    const fetchSpy = mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, adminSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, { workspaces: [], lastWorkspaceSlug: null }),
+      "GET /api/admin/ai-agents": () => {
+        if (fail) return apiError(500, "INTERNAL_ERROR", "timeout");
+        return jsonResponse(200, {
+          items: [makeAgent("agent-recovered", "recovered.agent")],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+          loopingCount: 0,
+        });
+      },
+    });
+
+    const { user } = renderAdminApp("/admin/ai-agents?looping=1");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load AI agents.");
+    expect(
+      fetchSpy.mock.calls.some(
+        ([input]) =>
+          String(input).includes("/api/admin/ai-agents?") &&
+          String(input).includes("looping=true"),
+      ),
+    ).toBe(true);
+
+    fail = false;
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("@recovered.agent")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetchSpy.mock.calls.filter(
+          ([input]) =>
+            String(input).includes("/api/admin/ai-agents?") &&
+            String(input).includes("looping=true"),
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
   });
 });
 

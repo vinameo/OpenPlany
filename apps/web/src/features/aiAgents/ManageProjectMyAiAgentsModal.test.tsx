@@ -175,7 +175,7 @@ afterEach(() => {
 });
 
 describe("ManageProjectMyAiAgentsModal — TC11/TC12", () => {
-  it("TC11: opens from ProjectPageHeader, adds an unscoped agent, changes a role, removes with Undo, and locks a blocked row", async () => {
+  it("TC11/TC16: opens from ProjectPageHeader with an lg mobile ActionIcon, adds an unscoped agent, changes a role, removes with Undo, and locks a blocked row", async () => {
     const unscoped = makeAgent({
       id: "agent-1",
       handle: "binh.unscoped",
@@ -294,6 +294,10 @@ describe("ManageProjectMyAiAgentsModal — TC11/TC12", () => {
     const manageButton = await screen.findByRole("button", {
       name: "Manage AI Agents",
     });
+    // TC16: jsdom matchMedia defaults to mobile mode; the header trigger uses ActionIcon size="lg".
+    expect(manageButton.style.getPropertyValue("--ai-size")).toBe(
+      "var(--ai-size-lg)",
+    );
     await user.click(manageButton);
 
     const dialog = await screen.findByRole("dialog");
@@ -418,6 +422,89 @@ describe("ManageProjectMyAiAgentsModal — TC11/TC12", () => {
     expect(
       within(dialog).getByRole("link", { name: "Go to AI Agents" }),
     ).toHaveAttribute("href", "/ai-agents");
+  });
+
+  it("TC15: keeps row controls disabled until scope invalidation settles and dispatches the immediate post-add role change", async () => {
+    const unscoped = makeAgent({
+      id: "agent-1",
+      handle: "binh.unscoped",
+      displayName: "Unscoped Agent",
+    });
+    let projectItems: ProjectAiAgentItemResponse[] = [];
+    let holdNextGet = false;
+    let resolveHeldGet: ((response: Response) => void) | null = null;
+    const putBodies: { agentId: string; scopedRole: ProjectRole }[] = [];
+
+    mockFetch({
+      ...baseRoutes(baseProject),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [unscoped], maxQuota: 20 }),
+      "GET /api/workspaces/acme/projects/OPS/ai-agents": () => {
+        if (holdNextGet) {
+          holdNextGet = false;
+          return new Promise<Response>((resolve) => {
+            resolveHeldGet = resolve;
+          });
+        }
+        return jsonResponse(200, {
+          items: projectItems,
+          total: projectItems.length,
+        });
+      },
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/p-ops": (init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          scopedRole: ProjectRole;
+        };
+        putBodies.push({ agentId: "agent-1", scopedRole: body.scopedRole });
+        const item = makeProjectItem(unscoped, {
+          scopedRole: body.scopedRole,
+          effectiveRole: body.scopedRole === "viewer" ? "viewer" : "commenter",
+        });
+        projectItems = [item];
+        if (putBodies.length === 1) holdNextGet = true;
+        return jsonResponse(200, makeScopeItem(body.scopedRole));
+      },
+    });
+
+    const { user } = renderProjectApp();
+    await user.click(
+      await screen.findByRole("button", { name: "Manage AI Agents" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const select = await within(dialog).findByRole("combobox", {
+      name: "Role for @binh.unscoped",
+    });
+
+    // Pre-add draft role (viewer) without any server dispatch.
+    await user.selectOptions(select, "viewer");
+    expect(putBodies).toEqual([]);
+
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Add @binh.unscoped to this project",
+      }),
+    );
+    expect(putBodies).toEqual([{ agentId: "agent-1", scopedRole: "viewer" }]);
+
+    // While the project scope refetch is still pending, the row stays busy.
+    await waitFor(() => expect(resolveHeldGet).not.toBeNull());
+    expect(select).toBeDisabled();
+    expect(putBodies).toEqual([{ agentId: "agent-1", scopedRole: "viewer" }]);
+
+    resolveHeldGet!(
+      jsonResponse(200, { items: projectItems, total: projectItems.length }),
+    );
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).toHaveValue("viewer");
+
+    // Selecting the next role immediately dispatches PUT without stale draft drift.
+    await user.selectOptions(select, "commenter");
+    await waitFor(() =>
+      expect(putBodies).toEqual([
+        { agentId: "agent-1", scopedRole: "viewer" },
+        { agentId: "agent-1", scopedRole: "commenter" },
+      ]),
+    );
   });
 
   it("TC12: without project.members.view it skips the project-wide query and falls back to owner-scoped project scopes", async () => {

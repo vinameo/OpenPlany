@@ -46,3 +46,19 @@ export function agentUserIdOf(
 ): string | undefined {
   return auth.actorKind === 'agent' ? auth.userId : undefined;
 }
+
+/**
+ * Route-level rate-limit bucket key (`design.md` §2): each AI agent PAT gets
+ * its own `pat:<patId>` bucket so an agent can never exhaust its sponsoring
+ * employee's `<userId>` cookie bucket or a sibling PAT's bucket.
+ */
+export function rateLimitActorKey(
+  auth: Pick<RequestAuth, 'actorKind' | 'userId' | 'patId'>,
+): string {
+  if (auth.actorKind === 'agent') {
+    return auth.patId === null || auth.patId === undefined
+      ? `agent:${auth.userId}`
+      : `pat:${auth.patId}`;
+  }
+  return auth.userId;
+}

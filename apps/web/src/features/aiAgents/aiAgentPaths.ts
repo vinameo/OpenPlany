@@ -60,6 +60,9 @@ export function adminAiAgentsApiPath(
   if (query.status && query.status !== "all") {
     searchParams.set("status", query.status);
   }
+  if (query.looping === true) {
+    searchParams.set("looping", "true");
+  }
   if (query.page && query.page > 1) {
     searchParams.set("page", String(query.page));
   }

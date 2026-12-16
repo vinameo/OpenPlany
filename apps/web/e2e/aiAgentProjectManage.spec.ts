@@ -6,7 +6,7 @@ import {
   uniqueSuffix,
 } from "./fixtures";
 
-test("TC11, TC13, TC14: employee manages AI agents from the project header, project settings, and admin directory", async ({
+test("TC11, TC13, TC14, TC16: employee manages AI agents from the project header, project settings, and admin directory", async ({
   page,
   deviceEmail,
   isPhone,
@@ -70,11 +70,34 @@ test("TC11, TC13, TC14: employee manages AI agents from the project header, proj
   await createDialog.getByRole("button", { name: "Create AI agent" }).click();
   await expect(createDialog).toBeHidden();
 
+  // TC16: addable project button carries a project-specific aria-label
+  await page.getByRole("button", { name: atHandle }).click();
+  await expect(
+    page.getByRole("heading", { name: "Authorized Projects" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Add project" }).click();
+  await expect(
+    page
+      .locator('[class*="addProjectRow"]')
+      .filter({ hasText: `ML · AI Co ${suffix}` })
+      .getByRole("button", { name: `Add ${atHandleText} to ML` }),
+  ).toBeVisible();
+
   // ProjectPageHeader Manage AI Agents modal: add, remove, Undo
   await page.goto(projectPath!);
   const manageButton = page.getByRole("button", { name: "Manage AI Agents" });
   await expect(manageButton).toBeVisible();
   await expectNoHorizontalScroll(page);
+  if (isPhone) {
+    // TC16: mobile trigger upgraded from size="md" (28px) to size="lg" (34px)
+    const box = await manageButton.boundingBox();
+    expect(
+      box,
+      "mobile Manage AI Agents trigger has a layout box",
+    ).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(34);
+    expect(box!.height).toBeGreaterThanOrEqual(34);
+  }
   // Phones: the control collapses to an icon-only button that keeps its
   // accessible name, and the current breadcrumb item keeps its full text
   // instead of being squeezed to ellipsis by the header actions (TC11).
@@ -127,6 +150,23 @@ test("TC11, TC13, TC14: employee manages AI agents from the project header, proj
   await expect(
     page.getByText(`Blocked ${atHandleText} in this project`),
   ).toBeVisible();
+  // TC16: the status badge wraps without ellipsis clipping on narrow phones
+  const blockedBadge = page
+    .getByText("Blocked by Project Admin", { exact: true })
+    .locator(
+      "xpath=ancestor-or-self::*[contains(@class,'mantine-Badge-root')]",
+    );
+  await expect(blockedBadge).toBeVisible();
+  const badgeMetrics = await blockedBadge.evaluate((el) => {
+    const label = el.querySelector(".mantine-Badge-label");
+    return {
+      whiteSpace: label ? getComputedStyle(label).whiteSpace : "",
+      clipped: el.scrollWidth - el.clientWidth,
+    };
+  });
+  expect(badgeMetrics.whiteSpace).toBe("normal");
+  expect(badgeMetrics.clipped).toBeLessThanOrEqual(1);
+  await expectNoHorizontalScroll(page);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(
     page.getByRole("button", { name: `Block ${atHandleText}` }),

@@ -824,6 +824,117 @@ describe("PersonalAiAgentsPage (/ai-agents) — refined UI", () => {
     );
   });
 
+  it("TC14: failed Undo in Authorized Projects surfaces the mapped inline error, re-enables Undo, and emits no console.error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agent = makeAgent({ id: "agent-1" });
+    let scope = makeScope({
+      projectId: "proj-web",
+      projectIdentifier: "WEB",
+      ownerEffectiveRole: "admin",
+      scopedRole: "contributor",
+      effectiveRole: "contributor",
+      isEnabled: true,
+    });
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: [scope] }),
+      "DELETE /api/users/me/ai-agents/agent-1/project-scopes/proj-web": () => {
+        scope = { ...scope, isEnabled: false, effectiveRole: null };
+        return jsonResponse(200, scope);
+      },
+      "PUT /api/users/me/ai-agents/agent-1/project-scopes/proj-web": () =>
+        apiError(
+          403,
+          "AGENT_BLOCKED_BY_PROJECT_ADMIN",
+          "raw backend string ignored",
+        ),
+    });
+
+    const { user } = renderAppAt("/ai-agents", true);
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
+    await screen.findByRole("combobox", { name: "Agent role in WEB" });
+    await user.click(
+      screen.getByRole("button", { name: "Remove @binh.coder-1 from WEB" }),
+    );
+    await screen.findByText("Removed @binh.coder-1 from WEB");
+
+    const undoButton = screen.getByRole("button", { name: "Undo" });
+    await user.click(undoButton);
+    const scopeError = await screen.findByText(
+      "This AI agent is blocked in this project by a Project Admin.",
+    );
+    expect(scopeError.closest('[role="alert"]')).not.toBeNull();
+    await waitFor(() => expect(undoButton).toBeEnabled());
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it("TC16: addable project row exposes the localized project-specific aria-label", async () => {
+    const binhSession = makeSession({
+      user: {
+        ...makeSession().user,
+        id: "u-binh",
+        email: "binh@openplany.dev",
+        displayName: "Binh",
+      },
+    });
+    const agent = makeAgent({ id: "agent-1" });
+    const scopes: AgentProjectScopeItemResponse[] = [
+      makeScope({
+        projectId: "proj-opt",
+        projectIdentifier: "OPT",
+        projectName: "Ops Tools",
+        ownerEffectiveRole: "commenter",
+        isEnabled: false,
+        scopedRole: null,
+        effectiveRole: null,
+      }),
+    ];
+
+    mockFetch({
+      "GET /api/auth/session": () => jsonResponse(200, binhSession),
+      "GET /api/workspaces": () =>
+        jsonResponse(200, {
+          workspaces: [acmeWorkspace],
+          lastWorkspaceSlug: "acme",
+        }),
+      "GET /api/users/me/ai-agents": () =>
+        jsonResponse(200, { items: [agent], maxQuota: 20 }),
+      "GET /api/users/me/ai-agents/agent-1/project-scopes": () =>
+        jsonResponse(200, { items: scopes }),
+    });
+
+    const { user } = renderAppAt("/ai-agents");
+    await user.click(
+      await screen.findByRole("button", { name: /@binh\.coder-1/ }),
+    );
+    await screen.findByRole("heading", { name: "Authorized Projects" });
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Add @binh.coder-1 to OPT",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("TC30/TC11: renders load error with retry and blocks reactivation for admin-held agents with badge", async () => {
     const binhSession = makeSession({
       user: {

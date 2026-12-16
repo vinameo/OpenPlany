@@ -32,6 +32,8 @@ export interface ProjectAccessDeniedEvent {
 export interface ProjectLookupRateLimitedEvent {
   workspaceId: string;
   userId: string;
+  agentUserId?: string;
+  patId?: string;
   requestId?: string;
 }
 

@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -62,4 +63,15 @@ export class ListAdminAiAgentsQueryDto implements AdminAiAgentListQuery {
     message: validationMessage('aiAgent:errors.pageInvalid'),
   })
   page?: number;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === 'true' || value === '1') return true;
+    if (value === 'false' || value === '0') return false;
+    return value;
+  })
+  @IsBoolean({
+    message: validationMessage('aiAgent:errors.loopingFilterInvalid'),
+  })
+  looping?: boolean;
 }

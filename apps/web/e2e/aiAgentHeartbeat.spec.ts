@@ -74,6 +74,7 @@ test("TC14: active AI agent shows Connected heartbeat and plain-language loop al
   await expect(createDialog).toBeHidden();
   await page.getByRole("button", { name: atHandle }).click();
   await expect(page).toHaveURL(/\/ai-agents\//);
+  const agentDetailUrl = page.url();
 
   const keysPanel = page.locator('[data-slot="agent-connection-keys"]');
   await keysPanel
@@ -158,7 +159,27 @@ test("TC14: active AI agent shows Connected heartbeat and plain-language loop al
   await expect(page.getByText(prefix).first()).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  // Revoke failing key through the passwordless alertdialog clears the banner.
+  // TC08: admin Looping chip shows the server loopingCount and filters rows.
+  // Search to this agent so parallel device projects cannot change the count.
+  await page.goto("/admin/ai-agents");
+  await expect(page.getByRole("heading", { name: "AI Agents" })).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Search AI agents" })
+    .fill(expectedHandle);
+  const loopingChip = page.getByRole("button", {
+    name: /Show only looping AI agents \(1\)/,
+  });
+  await expect(loopingChip).toBeVisible();
+  await loopingChip.click();
+  await expect(page).toHaveURL(/looping=1/);
+  await expect(page.getByRole("row", { name: atHandle })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
+  // Back to Detail View: revoke the failing key immediately.
+  await page.goto(agentDetailUrl);
+  await expect(
+    page.getByText("AI Agent is stuck in a failing request loop"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Revoke failing key" }).click();
   const alert = page.getByRole("alertdialog");
   await expect(alert).toBeVisible();
@@ -168,11 +189,15 @@ test("TC14: active AI agent shows Connected heartbeat and plain-language loop al
     page.getByText("AI Agent is stuck in a failing request loop"),
   ).toHaveCount(0);
 
-  // Admin directory exposes the Looping chip next to All and Paused.
+  // Admin directory exposes the Looping chip next to All and Paused, and the
+  // count drops to 0 immediately after the PAT revoke invalidates adminAll().
   await page.goto("/admin/ai-agents");
   await expect(page.getByRole("heading", { name: "AI Agents" })).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Search AI agents" })
+    .fill(expectedHandle);
   await expect(
-    page.getByRole("button", { name: /Show only looping AI agents/ }),
+    page.getByRole("button", { name: /Show only looping AI agents \(0\)/ }),
   ).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

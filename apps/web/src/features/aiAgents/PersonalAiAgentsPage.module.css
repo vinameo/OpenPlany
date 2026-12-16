@@ -209,3 +209,19 @@
 .scopeNote {
   width: 100%;
 }
+
+.statusBadge {
+  align-self: flex-start;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+}
+
+.statusBadge :global(.mantine-Badge-label) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
