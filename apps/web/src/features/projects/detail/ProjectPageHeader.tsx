@@ -96,7 +96,7 @@ export function ProjectPageHeader() {
             (mode === "mobile" ? (
               <ActionIcon
                 variant="default"
-                size="md"
+                size="lg"
                 aria-label={t("aiAgent:manage.button")}
                 title={t("aiAgent:manage.button")}
                 onClick={() => setManageOpen(true)}

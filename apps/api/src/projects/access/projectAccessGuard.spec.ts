@@ -220,6 +220,59 @@ describe('ProjectAccessGuard', () => {
     ]);
   });
 
+  it('TC10: keys failed lookups by pat:<patId>, isolating sponsor and sibling PAT, and attributes the event', async () => {
+    const { guard, resolver, events } = makeSetup(2);
+    resolver.lookup = { kind: 'not_found' };
+
+    const pat1Auth = {
+      actorKind: 'agent' as const,
+      userId: 'agent-1',
+      ownerUserId: 'owner-1',
+      patId: 'pat-1',
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+    const pat2Auth = { ...pat1Auth, patId: 'pat-2' };
+    const humanAuth = {
+      actorKind: 'human' as const,
+      userId: 'owner-1',
+      ownerUserId: null,
+      patId: null,
+      isResetOnly: false,
+      isInstanceAdmin: false,
+    };
+
+    for (let i = 0; i < 2; i += 1) {
+      await expect(
+        guard.canActivate(makeContext('NOPE', { auth: pat1Auth }).ctx),
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    await expect(
+      guard.canActivate(makeContext('NOPE', { auth: pat1Auth }).ctx),
+    ).rejects.toMatchObject({
+      status: 429,
+      code: 'TOO_MANY_ATTEMPTS',
+    });
+
+    expect(events.rateLimitedEvents).toEqual([
+      {
+        workspaceId: 'ws-1',
+        userId: 'owner-1',
+        agentUserId: 'agent-1',
+        patId: 'pat-1',
+        requestId: 'req-1',
+      },
+    ]);
+
+    // Sponsor cookie and sibling PAT remain in their own untapped buckets.
+    await expect(
+      guard.canActivate(makeContext('NOPE', { auth: humanAuth }).ctx),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      guard.canActivate(makeContext('NOPE', { auth: pat2Auth }).ctx),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it('never throttles projects the viewer can access', async () => {
     const { guard, resolver } = makeSetup(1);
     resolver.lookup = { kind: 'not_found' };

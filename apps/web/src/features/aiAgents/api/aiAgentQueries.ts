@@ -40,12 +40,14 @@ function applyPersonalScopeUpdate(
           }
         : prev,
   );
-  void queryClient.invalidateQueries({
-    queryKey: aiAgentKeys.personalScopes(agentId),
-  });
-  void queryClient.invalidateQueries({ queryKey: aiAgentKeys.personal() });
-  void queryClient.invalidateQueries({ queryKey: aiAgentKeys.projectAll() });
-  void queryClient.invalidateQueries({ queryKey: aiAgentKeys.adminAll() });
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: aiAgentKeys.personalScopes(agentId),
+    }),
+    queryClient.invalidateQueries({ queryKey: aiAgentKeys.personal() }),
+    queryClient.invalidateQueries({ queryKey: aiAgentKeys.projectAll() }),
+    queryClient.invalidateQueries({ queryKey: aiAgentKeys.adminAll() }),
+  ]);
 }
 
 export const aiAgentKeys = {
@@ -66,6 +68,7 @@ export const aiAgentKeys = {
         search: query.search?.trim() ?? "",
         status: query.status ?? "all",
         page: query.page ?? 1,
+        looping: query.looping === true,
       },
     ] as const,
   adminPats: () => [...aiAgentKeys.adminAll(), "tokens"] as const,
@@ -186,10 +189,9 @@ export function useRevokeAdminAgentPatMutation() {
   return useMutation({
     mutationFn: (tokenId: string) => aiAgentApi.revokeAdminAgentPat(tokenId),
     onSuccess: () => {
-      // Refetch every cached leaked-key lookup so the card flips to Revoked.
-      void queryClient.invalidateQueries({
-        queryKey: aiAgentKeys.adminPats(),
-      });
+      // Refetch every cached leaked-key lookup (card flips to Revoked) and the
+      // admin directory (row Looping pill + Looping (N) chip clear at once).
+      void queryClient.invalidateQueries({ queryKey: aiAgentKeys.adminAll() });
     },
   });
 }
@@ -296,9 +298,8 @@ export function useUpsertMyAiAgentProjectScopeMutation() {
       aiAgentApi.upsertMyAiAgentProjectScope(params.agentId, params.projectId, {
         scopedRole: params.scopedRole,
       }),
-    onSuccess: (updated, variables) => {
-      applyPersonalScopeUpdate(queryClient, variables.agentId, updated);
-    },
+    onSuccess: (updated, variables) =>
+      applyPersonalScopeUpdate(queryClient, variables.agentId, updated),
   });
 }
 
@@ -307,9 +308,8 @@ export function useDisableMyAiAgentProjectScopeMutation() {
   return useMutation({
     mutationFn: (params: { agentId: string; projectId: string }) =>
       aiAgentApi.disableMyAiAgentProjectScope(params.agentId, params.projectId),
-    onSuccess: (updated, variables) => {
-      applyPersonalScopeUpdate(queryClient, variables.agentId, updated);
-    },
+    onSuccess: (updated, variables) =>
+      applyPersonalScopeUpdate(queryClient, variables.agentId, updated),
   });
 }
 

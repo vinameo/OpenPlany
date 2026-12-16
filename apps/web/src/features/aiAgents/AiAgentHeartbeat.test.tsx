@@ -567,20 +567,33 @@ describe("TC14: three AI Agent screens render live heartbeats and loop alerts", 
         },
       ];
 
-      mockFetch({
+      const fetchSpy = mockFetch({
         "GET /api/auth/session": () => jsonResponse(200, session),
         "GET /api/workspaces": () =>
           jsonResponse(200, {
             workspaces: [acmeWorkspace],
             lastWorkspaceSlug: acmeWorkspace.slug,
           }),
-        "GET /api/admin/ai-agents": () =>
-          jsonResponse(200, {
-            items: agents,
-            total: agents.length,
+        "GET /api/admin/ai-agents": () => {
+          const lastInput = String(fetchSpy.mock.calls.at(-1)?.[0] ?? "");
+          const looping =
+            new URL(lastInput, "http://localhost").searchParams.get(
+              "looping",
+            ) === "true";
+          const loopingCount = agents.filter(
+            (agent) => agent.loopAlert !== null,
+          ).length;
+          const items = looping
+            ? agents.filter((agent) => agent.loopAlert !== null)
+            : agents;
+          return jsonResponse(200, {
+            items,
+            total: items.length,
             page: 1,
             pageSize: 25,
-          }),
+            loopingCount,
+          });
+        },
       });
 
       const { router, user } = renderAppAt("/admin/ai-agents");

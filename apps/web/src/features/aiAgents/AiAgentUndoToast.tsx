@@ -22,8 +22,7 @@ export function AiAgentUndoToast({
     try {
       await onUndo();
       notifications.hide(AI_AGENT_UNDO_NOTIFICATION_ID);
-    } catch (err: unknown) {
-      console.error("AI Agent undo failed", err);
+    } catch {
       setIsUndoing(false);
     }
   }

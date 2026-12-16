@@ -29,9 +29,20 @@ function makeShield(options: {
   delImpl?: (...keys: string[]) => Promise<number>;
   ttlImpl?: (key: string) => Promise<number>;
   mgetImpl?: (...keys: string[]) => Promise<(string | null)[]>;
+  zremrangebyscoreImpl?: (
+    key: string,
+    min: string | number,
+    max: string | number,
+  ) => Promise<number>;
+  zrangeImpl?: (key: string, start: number, stop: number) => Promise<string[]>;
+  zremImpl?: (key: string, ...members: string[]) => Promise<number>;
 }) {
   const evalCalls: EvalCall[] = [];
   const setCalls: unknown[][] = [];
+  const zremRangeCalls: unknown[][] = [];
+  const zrangeCalls: unknown[][] = [];
+  const zremCalls: unknown[][] = [];
+  let scanCalls = 0;
   const redis = {
     eval: async (
       script: string,
@@ -49,18 +60,51 @@ function makeShield(options: {
       setCalls.push(args);
       return options.setImpl ? await options.setImpl(args) : 'OK';
     },
-    scan: options.scanImpl ?? (async () => ['0', []] as [string, string[]]),
+    scan: async (...args: unknown[]) => {
+      scanCalls += 1;
+      return options.scanImpl
+        ? await options.scanImpl(...args)
+        : (['0', []] as [string, string[]]);
+    },
     del: options.delImpl ?? (async () => 0),
     ttl: options.ttlImpl ?? (async () => -2),
     mget:
       options.mgetImpl ?? (async (...keys: string[]) => keys.map(() => null)),
+    zremrangebyscore: async (
+      key: string,
+      min: string | number,
+      max: string | number,
+    ) => {
+      zremRangeCalls.push([key, min, max]);
+      return options.zremrangebyscoreImpl
+        ? await options.zremrangebyscoreImpl(key, min, max)
+        : 0;
+    },
+    zrange: async (key: string, start: number, stop: number) => {
+      zrangeCalls.push([key, start, stop]);
+      return options.zrangeImpl
+        ? await options.zrangeImpl(key, start, stop)
+        : [];
+    },
+    zrem: async (key: string, ...members: string[]) => {
+      zremCalls.push([key, ...members]);
+      return options.zremImpl ? await options.zremImpl(key, ...members) : 0;
+    },
   } as unknown as Redis;
   const shield = new PatRedisShieldService(
     redis,
     new ConfigService({ NODE_ENV: options.nodeEnv }),
   );
   createdShields.push(shield);
-  return { shield, evalCalls, setCalls };
+  return {
+    shield,
+    evalCalls,
+    setCalls,
+    zremRangeCalls,
+    zrangeCalls,
+    zremCalls,
+    scanCalls: () => scanCalls,
+  };
 }
 
 describe('PatRedisShieldService key namespace and Lua eviction', () => {
@@ -76,6 +120,7 @@ describe('PatRedisShieldService key namespace and Lua eviction', () => {
     expect(testShield.authKey('hash')).toBe('e2e:pat:auth:hash');
     expect(testShield.agentIndexKey('agent')).toBe('e2e:pat:idx:agent:agent');
     expect(testShield.ownerIndexKey('owner')).toBe('e2e:pat:idx:owner:owner');
+    expect(testShield.trippedIndexKey()).toBe('e2e:pat:idx:tripped');
     expect(testShield.trippedKey('pat')).toBe('e2e:pat:tripped:pat');
     expect(testShield.lastTripKey('pat')).toBe('e2e:pat:last_trip:pat');
     expect(testShield.rateLimitKey('pat')).toBe('e2e:pat:rl:pat');
@@ -170,25 +215,32 @@ describe('PatRedisShieldService key namespace and Lua eviction', () => {
     expect(evalCalls).toHaveLength(1);
     const call = evalCalls[0]!;
     expect(call.script).toContain("redis.call('INCR', KEYS[4])");
-    expect(call.numKeys).toBe(6);
-    expect(call.args.slice(0, 3)).toEqual([
+    expect(call.script).toContain("redis.call('ZREM', KEYS[5], ARGV[2])");
+    expect(call.script).toContain('for i = 6, #KEYS do');
+    expect(call.numKeys).toBe(7);
+    expect(call.args.slice(0, 5)).toEqual([
       `e2e:pat:auth:${'b'.repeat(64)}`,
       'e2e:pat:tripped:pat-1',
       'e2e:pat:last_trip:pat-1',
+      'e2e:pat:epoch',
+      'e2e:pat:idx:tripped',
     ]);
-    expect(call.args[3]).toBe('e2e:pat:epoch');
-    expect(call.args[4]).toBe('e2e:pat:idx:agent:agent-1');
-    expect(call.args[5]).toBe('e2e:pat:idx:owner:owner-1');
+    expect(call.args[5]).toBe('e2e:pat:idx:agent:agent-1');
+    expect(call.args[6]).toBe('e2e:pat:idx:owner:owner-1');
+    expect(call.args[7]).toBe('b'.repeat(64));
+    expect(call.args[8]).toBe('pat-1');
   });
 
   it('evicts agent and owner indexes with one atomic Lua call and swallows Redis errors', async () => {
     const ok = makeShield({ nodeEnv: 'test' });
     await ok.shield.evictAgentCache('agent-9');
-    expect(ok.evalCalls[0]!.numKeys).toBe(2);
+    expect(ok.evalCalls[0]!.numKeys).toBe(3);
     expect(ok.evalCalls[0]!.script).toContain("redis.call('INCR', KEYS[2])");
+    expect(ok.evalCalls[0]!.script).toContain("redis.call('ZREM', KEYS[3]");
     expect(ok.evalCalls[0]!.args[0]).toBe('e2e:pat:idx:agent:agent-9');
     expect(ok.evalCalls[0]!.args[1]).toBe('e2e:pat:epoch');
-    expect(ok.evalCalls[0]!.args[2]).toBe('e2e:pat:');
+    expect(ok.evalCalls[0]!.args[2]).toBe('e2e:pat:idx:tripped');
+    expect(ok.evalCalls[0]!.args[3]).toBe('e2e:pat:');
     await ok.shield.evictOwnerCache('owner-9');
     expect(ok.evalCalls[1]!.args[0]).toBe('e2e:pat:idx:owner:owner-9');
 
@@ -233,7 +285,7 @@ describe('PatRedisShieldService key namespace and Lua eviction', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(evalCalls).toHaveLength(2);
     expect(evalCalls[1]!.script).toContain("redis.call('INCR', KEYS[4])");
-    expect(evalCalls[1]!.numKeys).toBe(5);
+    expect(evalCalls[1]!.numKeys).toBe(6);
     expect(shield.hasPendingEvictions()).toBe(false);
   });
 
@@ -333,23 +385,28 @@ describe('PatRedisShieldService key namespace and Lua eviction', () => {
 
     expect(tripped).toBe(true);
     const call = evalCalls[0]!;
-    expect(call.numKeys).toBe(3);
+    expect(call.numKeys).toBe(4);
+    expect(call.script).toContain("redis.call('ZADD', KEYS[4]");
+    expect(call.script).toContain("redis.call('EXPIRE', KEYS[4]");
     expect(call.args[0]).toBe(
       'e2e:pat:err:pat-1:POST:/api/workspaces/:slug/projects/:identifier/work-items:VALIDATION_ERROR',
     );
     expect(call.args[1]).toBe('e2e:pat:tripped:pat-1');
     expect(call.args[2]).toBe('e2e:pat:last_trip:pat-1');
-    expect(call.args[3]).toBe(15);
-    expect(call.args[4]).toBe(5);
-    expect(call.args[5]).toBe(60);
-    expect(JSON.parse(String(call.args[6]))).toEqual({
+    expect(call.args[3]).toBe('e2e:pat:idx:tripped');
+    expect(call.args[4]).toBe(15);
+    expect(call.args[5]).toBe(5);
+    expect(call.args[6]).toBe(60);
+    expect(JSON.parse(String(call.args[7]))).toEqual({
       patId: 'pat-1',
       tokenPrefix: 'op_pat_aaaaaaa',
       errorCode: 'VALIDATION_ERROR',
       route: '/api/workspaces/:slug/projects/:identifier/work-items',
       trippedAt: now.toISOString(),
     });
-    expect(call.args[7]).toBe(86_400);
+    expect(call.args[8]).toBe(86_400);
+    expect(call.args[9]).toBe('pat-1');
+    expect(call.args[10]).toBe(now.getTime() + 86_400_000);
 
     const below = makeShield({ nodeEnv: 'test', evalImpl: async () => 5 });
     expect(
@@ -415,6 +472,53 @@ describe('PatRedisShieldService key namespace and Lua eviction', () => {
     const alerts = await shield.getLoopAlerts(['pat-1', 'pat-2']);
     expect(alerts.get('pat-1')).toEqual(alert);
     expect(alerts.has('pat-2')).toBe(false);
+  });
+
+  it('TC06: resolves active tripped PATs from the idx ZSET, prunes expired scores, lazily ZREMs stale ids, and never calls SCAN', async () => {
+    const alert = {
+      patId: 'pat-live',
+      tokenPrefix: 'op_pat_aaaaaaa',
+      errorCode: 'VALIDATION_ERROR',
+      route: '/api/workspaces/:slug/projects/:identifier/work-items',
+      trippedAt: '2026-12-16T09:00:00.000Z',
+    };
+    const now = new Date('2026-12-16T10:00:00.000Z');
+    const { shield, zremRangeCalls, zrangeCalls, zremCalls, scanCalls } =
+      makeShield({
+        nodeEnv: 'test',
+        zrangeImpl: async () => ['pat-live', 'pat-stale'],
+        mgetImpl: async (...keys) =>
+          keys.map((key) =>
+            key.endsWith(':pat-live') ? JSON.stringify(alert) : null,
+          ),
+        zremImpl: async () => 1,
+      });
+
+    await expect(shield.getActiveTrippedPatIds(now)).resolves.toEqual([
+      'pat-live',
+    ]);
+    expect(zremRangeCalls).toEqual([
+      ['e2e:pat:idx:tripped', '-inf', now.getTime()],
+    ]);
+    expect(zrangeCalls).toEqual([['e2e:pat:idx:tripped', 0, -1]]);
+    expect(zremCalls).toEqual([['e2e:pat:idx:tripped', 'pat-stale']]);
+    expect(scanCalls()).toBe(0);
+  });
+
+  it('TC06: degrades safely to an empty tripped list when Redis fails', async () => {
+    const failing = makeShield({
+      nodeEnv: 'test',
+      zremrangebyscoreImpl: async () => {
+        throw Object.assign(new Error('connection lost'), {
+          code: 'ECONNRESET',
+        });
+      },
+    });
+    await expect(
+      failing.shield.getActiveTrippedPatIds(
+        new Date('2026-12-16T10:00:00.000Z'),
+      ),
+    ).resolves.toEqual([]);
   });
 
   it('clears only the e2e:pat:* namespace in test and refuses the production namespace', async () => {

@@ -40,27 +40,47 @@ function renderProjectAgentStatusBadge(
 ) {
   if (item.blockedAt !== null) {
     return (
-      <Badge color="red" variant="light" size="sm">
+      <Badge
+        color="red"
+        variant="light"
+        size="sm"
+        className={classes.statusBadge}
+      >
         {labels.blocked}
       </Badge>
     );
   }
   if (!item.isAgentActive) {
     return (
-      <Badge color="gray" variant="light" size="sm">
+      <Badge
+        color="gray"
+        variant="light"
+        size="sm"
+        className={classes.statusBadge}
+      >
         {labels.inactive}
       </Badge>
     );
   }
   if (!item.isEnabled) {
     return (
-      <Badge color="gray" variant="light" size="sm">
+      <Badge
+        color="gray"
+        variant="light"
+        size="sm"
+        className={classes.statusBadge}
+      >
         {labels.disabledByOwner}
       </Badge>
     );
   }
   return (
-    <Badge color="teal" variant="light" size="sm">
+    <Badge
+      color="teal"
+      variant="light"
+      size="sm"
+      className={classes.statusBadge}
+    >
       {labels.active}
     </Badge>
   );

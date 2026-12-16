@@ -11,7 +11,11 @@ import {
 import type { Request } from 'express';
 import type { MessageKey } from '@repo/contracts';
 import { Clock } from '../auth/clock.js';
-import { accessActorId } from '../auth/requestAuth.js';
+import {
+  accessActorId,
+  agentUserIdOf,
+  rateLimitActorKey,
+} from '../auth/requestAuth.js';
 import { ApiException, type ApiErrorCode } from './apiException.js';
 import { SlidingWindowLimiter } from './slidingWindowLimiter.js';
 
@@ -20,12 +24,19 @@ export function retryAfterMinutes(retryAfterSeconds: number): number {
   return Math.max(1, Math.ceil(retryAfterSeconds / 60));
 }
 
+export interface ActorRateLimitLogInfo {
+  userId: string;
+  requestId: string;
+  agentUserId?: string;
+  patId?: string;
+}
+
 export interface ActorRateLimitGuardOptions {
   limiterToken: InjectionToken;
   messageKey: MessageKey;
   code?: ApiErrorCode;
   logLabel?: string;
-  formatLog?: (info: { userId: string; requestId: string }) => string;
+  formatLog?: (info: ActorRateLimitLogInfo) => string;
 }
 
 export function createActorRateLimitGuard(
@@ -50,14 +61,26 @@ export function createActorRateLimitGuard(
         });
       }
       const userId = accessActorId(auth);
+      const rateLimitKey = rateLimitActorKey(auth);
+      const agentUserId = agentUserIdOf(auth);
+      const patId =
+        agentUserId === undefined ? undefined : (auth.patId ?? undefined);
 
-      const decision = this.limiter.hit(userId, this.clock.now());
+      const decision = this.limiter.hit(rateLimitKey, this.clock.now());
       if (!decision.allowed) {
         if (decision.firstBlockInWindow) {
           const requestId = request.requestId ?? '';
+          const agentFields =
+            (agentUserId === undefined ? '' : ` agentUserId=${agentUserId}`) +
+            (patId === undefined ? '' : ` patId=${patId}`);
           const message = options.formatLog
-            ? options.formatLog({ userId, requestId })
-            : `${options.logLabel} userId=${userId} requestId=${requestId}`;
+            ? options.formatLog({
+                userId,
+                requestId,
+                ...(agentUserId === undefined ? {} : { agentUserId }),
+                ...(patId === undefined ? {} : { patId }),
+              })
+            : `${options.logLabel} userId=${userId}${agentFields} requestId=${requestId}`;
           this.logger.warn(message);
         }
         const retryAfterSeconds = decision.retryAfterSeconds ?? 60;

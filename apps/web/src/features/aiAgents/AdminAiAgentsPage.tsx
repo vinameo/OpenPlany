@@ -41,9 +41,7 @@ import {
 } from "./api/aiAgentQueries";
 import classes from "./AdminAiAgentsPage.module.css";
 
-interface AdminAiAgentPageParams extends Required<AdminAiAgentListQuery> {
-  looping: boolean;
-}
+type AdminAiAgentPageParams = Required<AdminAiAgentListQuery>;
 
 function parseAdminAiAgentParams(
   searchParams: URLSearchParams,
@@ -135,6 +133,7 @@ export function AdminAiAgentsPage() {
       search: patPrefix === null ? params.search : "",
       status: params.status,
       page: params.page,
+      looping: params.looping,
     },
     isInstanceAdmin,
   );
@@ -160,11 +159,9 @@ export function AdminAiAgentsPage() {
   }
 
   const pageSize = listQuery.data?.pageSize ?? ADMIN_USERS_PAGE_SIZE;
-  const loadedItems = listQuery.data?.items ?? [];
-  const loopingItems = loadedItems.filter((agent) => agent.loopAlert !== null);
-  const loopingCount = loopingItems.length;
-  const items = params.looping ? loopingItems : loadedItems;
-  const total = params.looping ? loopingCount : (listQuery.data?.total ?? 0);
+  const items = listQuery.data?.items ?? [];
+  const loopingCount = listQuery.data?.loopingCount ?? 0;
+  const total = listQuery.data?.total ?? 0;
   const totalPages = Math.ceil(total / pageSize);
   const hasActiveFilters =
     params.search.trim().length > 0 ||

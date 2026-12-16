@@ -1084,6 +1084,7 @@ export const en = {
     "personal.projectsAddButton": "Add project",
     "personal.projectsRemoveButton": "Remove",
     "personal.projectsRemoveAriaLabel": "Remove @{{handle}} from {{project}}",
+    "personal.projectsAddAriaLabel": "Add @{{handle}} to {{project}}",
     "personal.minClampedNote":
       "Your project role is lower, so this agent is limited to {{role}}.",
     "personal.blockedNote":
@@ -1225,6 +1226,7 @@ export const en = {
       "Enter a valid search query (up to {{max}} characters)",
     "errors.statusFilterInvalid": "Choose a valid status filter",
     "errors.pageInvalid": "Enter a valid page number",
+    "errors.loopingFilterInvalid": "Choose a valid looping filter",
     "errors.genericSave": "Couldn't save changes. Please try again.",
   },
   agentPat: {
@@ -1345,8 +1347,7 @@ export const en = {
     "loopAlert.trippedAtLabel": "Tripped at",
     "loopAlert.tokenPrefixTooltip":
       "The first characters of the connection key that was looping",
-    "loopAlert.operationalAttentionTooltip":
-      "AI agents that are paused or need a loop check",
+    "loopAlert.operationalAttentionTooltip": "AI agents that need a loop check",
     "admin.loopingFilter": "Looping ({{count}})",
     "admin.loopingFilterAriaLabel": "Show only looping AI agents ({{count}})",
   },

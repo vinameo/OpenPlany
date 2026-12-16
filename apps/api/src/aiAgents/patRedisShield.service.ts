@@ -107,8 +107,9 @@ return {1, 0}
 
 const EVICT_PAT_LUA = `
 redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])
+redis.call('ZREM', KEYS[5], ARGV[2])
 redis.call('INCR', KEYS[4])
-for i = 5, #KEYS do
+for i = 6, #KEYS do
   redis.call('SREM', KEYS[i], ARGV[1], ARGV[2])
 end
 return 1
@@ -122,6 +123,8 @@ end
 if count > tonumber(ARGV[2]) then
   redis.call('SET', KEYS[2], '1', 'EX', tonumber(ARGV[3]))
   redis.call('SET', KEYS[3], ARGV[4], 'EX', tonumber(ARGV[5]))
+  redis.call('ZADD', KEYS[4], tonumber(ARGV[7]), ARGV[6])
+  redis.call('EXPIRE', KEYS[4], tonumber(ARGV[5]))
 end
 return count
 `;
@@ -135,6 +138,7 @@ local evicted = 0
 for _, member in ipairs(members) do
   if string.find(member, '-', 1, true) then
     redis.call('DEL', prefix .. 'tripped:' .. member, prefix .. 'last_trip:' .. member)
+    redis.call('ZREM', KEYS[3], member)
     evicted = evicted + 1
   else
     local authKey = prefix .. 'auth:' .. member
@@ -143,6 +147,7 @@ for _, member in ipairs(members) do
       local ok, decoded = pcall(cjson.decode, raw)
       if ok and type(decoded) == 'table' and decoded.patId then
         redis.call('DEL', prefix .. 'tripped:' .. decoded.patId, prefix .. 'last_trip:' .. decoded.patId)
+        redis.call('ZREM', KEYS[3], decoded.patId)
       end
     end
     redis.call('DEL', authKey)
@@ -186,6 +191,11 @@ export class PatRedisShieldService implements OnModuleDestroy {
   /** `<ns>:pat:idx:owner:<ownerUserId>` */
   ownerIndexKey(ownerUserId: string): string {
     return `${this.namespace}:pat:idx:owner:${ownerUserId}`;
+  }
+
+  /** `<ns>:pat:idx:tripped` — atomic ZSET of currently tripped PAT ids. */
+  trippedIndexKey(): string {
+    return `${this.namespace}:pat:idx:tripped`;
   }
 
   /** `<ns>:pat:tripped:<patId>` */
@@ -321,9 +331,10 @@ export class PatRedisShieldService implements OnModuleDestroy {
       route: params.routeTemplate,
       trippedAt: params.now.toISOString(),
     };
+    const expiresAtMs = params.now.getTime() + PAT_LAST_TRIP_TTL_SECONDS * 1000;
     const count = await this.redis.eval(
       LOOP_ERROR_LUA,
-      3,
+      4,
       this.loopErrorKey(
         params.patId,
         params.method,
@@ -332,11 +343,14 @@ export class PatRedisShieldService implements OnModuleDestroy {
       ),
       this.trippedKey(params.patId),
       this.lastTripKey(params.patId),
+      this.trippedIndexKey(),
       PAT_LOOP_WINDOW_SECONDS,
       PAT_LOOP_ERROR_THRESHOLD,
       PAT_LOOP_COOLDOWN_SECONDS,
       JSON.stringify(lastTrip),
       PAT_LAST_TRIP_TTL_SECONDS,
+      params.patId,
+      expiresAtMs,
     );
     return Number(count) > PAT_LOOP_ERROR_THRESHOLD;
   }
@@ -367,6 +381,33 @@ export class PatRedisShieldService implements OnModuleDestroy {
       }
     });
     return result;
+  }
+
+  /**
+   * Resolves active tripped PAT ids from the atomic `<ns>:pat:idx:tripped`
+   * ZSET without keyspace scans: expired scores are pruned with
+   * `ZREMRANGEBYSCORE`, live `pat:last_trip:<patId>` payloads are verified via
+   * a single `MGET`, and stale ids whose alert key vanished are removed.
+   * Redis failures degrade to an empty list.
+   */
+  async getActiveTrippedPatIds(now: Date): Promise<string[]> {
+    try {
+      const indexKey = this.trippedIndexKey();
+      await this.redis.zremrangebyscore(indexKey, '-inf', now.getTime());
+      const patIds = await this.redis.zrange(indexKey, 0, -1);
+      if (patIds.length === 0) return [];
+      const alerts = await this.getLoopAlerts(patIds);
+      const stale = patIds.filter((patId) => !alerts.has(patId));
+      if (stale.length > 0) {
+        await this.redis.zrem(indexKey, ...stale);
+      }
+      return patIds.filter((patId) => alerts.has(patId));
+    } catch (error) {
+      this.logger.warn(
+        `pat_shield.tripped_index_fallback code=${redisErrorCode(error)}`,
+      );
+      return [];
+    }
   }
 
   /** Reads `pat:last_trip:<patId>` alerts for telemetry enrichment. */
@@ -489,6 +530,7 @@ export class PatRedisShieldService implements OnModuleDestroy {
       this.trippedKey(target.patId),
       this.lastTripKey(target.patId),
       this.epochKey(),
+      this.trippedIndexKey(),
     ];
     if (target.agentUserId !== undefined) {
       keys.push(this.agentIndexKey(target.agentUserId));
@@ -527,9 +569,10 @@ export class PatRedisShieldService implements OnModuleDestroy {
   private async runEvictIndex(idxKey: string): Promise<void> {
     await this.redis.eval(
       EVICT_INDEX_LUA,
-      2,
+      3,
       idxKey,
       this.epochKey(),
+      this.trippedIndexKey(),
       this.keyPrefix,
     );
   }

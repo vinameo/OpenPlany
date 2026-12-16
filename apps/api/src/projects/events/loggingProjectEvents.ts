@@ -61,8 +61,13 @@ export class LoggingProjectEvents extends ProjectEvents {
   }
 
   async lookupRateLimited(event: ProjectLookupRateLimitedEvent): Promise<void> {
+    const agentFields =
+      (event.agentUserId === undefined
+        ? ''
+        : ` agentUserId=${event.agentUserId}`) +
+      (event.patId === undefined ? '' : ` patId=${event.patId}`);
     this.logger.warn(
-      `project.lookup.rate_limited workspaceId=${event.workspaceId} userId=${event.userId} requestId=${event.requestId ?? ''}`,
+      `project.lookup.rate_limited workspaceId=${event.workspaceId} userId=${event.userId}${agentFields} requestId=${event.requestId ?? ''}`,
     );
   }
 
